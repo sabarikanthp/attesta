@@ -13,12 +13,12 @@ locals {
   handlers = ["collect", "triage", "fix", "request_approval", "deliver", "evidence", "report_failure"]
   # Only the delivery-side handlers may write; agents are read-only plus S3 reports.
   env = {
-    ATTESTA_MODEL_ID = var.model_id
-    MAX_TOKENS       = tostring(var.max_tokens)
-    MAX_STEPS        = tostring(var.max_steps)
-    REPORT_BUCKET    = aws_s3_bucket.reports.id
-    TOPIC_ARN        = aws_sns_topic.approvals.arn
-    GUARDRAIL_ID     = aws_bedrock_guardrail.agents.guardrail_id
+    ATTESTA_MODEL_ID  = var.model_id
+    MAX_TOKENS        = tostring(var.max_tokens)
+    MAX_STEPS         = tostring(var.max_steps)
+    REPORT_BUCKET     = aws_s3_bucket.reports.id
+    TOPIC_ARN         = aws_sns_topic.approvals.arn
+    GUARDRAIL_ID      = aws_bedrock_guardrail.agents.guardrail_id
     GUARDRAIL_VERSION = aws_bedrock_guardrail_version.agents.version
   }
 }
