@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 import json
@@ -9,7 +9,7 @@ from attesta.approval import DecisionError, parse_decisions
 from attesta.report import SEV_COLOR, render_html, render_report
 
 MODES = ("terraform", "manual", "script")
-DEFAULT_MODEL = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+DEFAULT_MODEL = "us.anthropic.claude-sonnet-4-6"
 
 
 def _c(text, hex_, bold=False):
@@ -23,7 +23,7 @@ def _bars(run):
     for s in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL"):
         n = sum(1 for f in run.findings if f.severity == s)
         if n:
-            print(f"  {_c(s.ljust(13), SEV_COLOR[s], True)} {_c('█' * min(n, 40), SEV_COLOR[s])} {n}")
+            print(f"  {_c(s.ljust(13), SEV_COLOR[s], True)} {_c('â–ˆ' * min(n, 40), SEV_COLOR[s])} {n}")
 
 
 def summarize(run, out: Path):
@@ -81,7 +81,7 @@ def cmd_run(a):
     approve = (lambda r, p: {"default_mode": a.default_mode}) if a.yes else _prompt
     run = run_local(s, repo=repo, framework=a.framework, default_mode=a.default_mode, model_id=a.model,
                     approve=approve, runner=SubprocessTerraformRunner() if repo else None,
-                    say=lambda m: print(_c("›", "#2563eb", True), m))
+                    say=lambda m: print(_c("â€º", "#2563eb", True), m))
     summarize(run, Path(a.out))
     return 0 if run.status in ("completed", "rejected") else 1
 
