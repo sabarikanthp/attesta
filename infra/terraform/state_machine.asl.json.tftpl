@@ -7,7 +7,10 @@
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
         "FunctionName": "${fn.collect}",
-        "Payload.$": "$"
+        "Payload": {
+          "run_id.$": "$$.Execution.Name",
+          "input.$": "$"
+        }
       },
       "ResultSelector": {
         "p.$": "$.Payload"
@@ -95,7 +98,7 @@
     "Approval": {
       "Type": "Task",
       "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
-      "TimeoutSeconds": "${timeout}",
+      "TimeoutSeconds": ${timeout},
       "Parameters": {
         "FunctionName": "${fn.request_approval}",
         "Payload": {
@@ -205,8 +208,7 @@
         "Payload": {
           "status": "rejected",
           "run_id.$": "$$.Execution.Name",
-          "error.$": "$.error",
-          "budget.$": "$.budget"
+          "error.$": "$.error"
         }
       },
       "ResultPath": null,
@@ -220,8 +222,7 @@
         "Payload": {
           "status": "timed_out",
           "run_id.$": "$$.Execution.Name",
-          "error.$": "$.error",
-          "budget.$": "$.budget"
+          "error.$": "$.error"
         }
       },
       "ResultPath": null,
@@ -235,8 +236,7 @@
         "Payload": {
           "status": "budget_exceeded",
           "run_id.$": "$$.Execution.Name",
-          "error.$": "$.error",
-          "budget.$": "$.budget"
+          "error.$": "$.error"
         }
       },
       "ResultPath": null,
@@ -250,8 +250,7 @@
         "Payload": {
           "status": "failed",
           "run_id.$": "$$.Execution.Name",
-          "error.$": "$.error",
-          "budget.$": "$.budget"
+          "error.$": "$.error"
         }
       },
       "ResultPath": null,

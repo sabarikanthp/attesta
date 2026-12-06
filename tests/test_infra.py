@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 TF = Path(__file__).parent.parent / "infra" / "terraform"
-ASL = json.loads((TF / "state_machine.asl.json.tftpl").read_text())
+ASL = json.loads((TF / "state_machine.asl.json.tftpl").read_text().replace("${timeout}", "60"))
 
 
 def test_task_states_have_catch_and_failure_paths_skip_delivery():

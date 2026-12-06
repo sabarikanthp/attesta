@@ -30,6 +30,8 @@ def _fs(e):
 
 
 def collect_handler(event, context):
+    if "input" in event:  # the workflow passes {run_id, input}
+        event = {**event["input"], "run_id": event["run_id"]}
     b = event.get("budget") or RunBudget(int(os.environ.get("MAX_TOKENS", 60000)), int(os.environ.get("MAX_STEPS", 40))).to_dict()
     fs = fetch_findings(boto3.client("securityhub"), event.get("max_findings", 200))
     classes = {f.id: str(classify(f, {}, set(), False)) for f in fs}
