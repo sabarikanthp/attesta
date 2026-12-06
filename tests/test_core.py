@@ -161,3 +161,27 @@ def test_cli(tmp_path):
     with pytest.raises(SystemExit):
         main(["run", "--default-mode", "bogus"])
     assert main(["run", "--yes"]) == 2
+
+
+def test_github_rest_client_and_pipeline_pr():
+    import json as j
+    from attesta.delivery.github_client import GitHubRestClient
+    seen = []
+
+    class Resp:
+        def __init__(self, d): self.d = d
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return j.dumps(self.d).encode()
+
+    def opener(req, timeout=0):
+        seen.append((req.get_method(), req.full_url))
+        if req.full_url.endswith("/pulls"):
+            return Resp({"html_url": "https://example.com/pr/9"})
+        if "/git/ref/heads" in req.full_url:
+            return Resp({"object": {"sha": "abc"}})
+        return Resp({"default_branch": "main"})
+    gh = GitHubRestClient("t", opener)
+    url = open_pull_request(gh, "acme/demo", F, Proposal("f1", "terraform", "diff", plan_summary="ok"))
+    assert url == "https://example.com/pr/9"
+    assert [m for m, _ in seen].count("PUT") == 1 and any(u.endswith("/git/refs") for _, u in seen)

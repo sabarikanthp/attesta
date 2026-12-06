@@ -81,7 +81,18 @@ def deliver_handler(event, context):
     ranked = [RankedFinding(**r) for r in event["ranked"]]
     props = {k: [Proposal(**p) for p in v] for k, v in event["proposals"].items()}
     decisions = parse_decisions(event.get("approval", {}), ranked, props, event.get("approval", {}).get("default_mode"))
-    return {**event, "decisions": decisions, "deliveries": {}}
+    deliveries = {}
+    repo = os.environ.get("GITHUB_REPO")
+    if repo and decisions:
+        from attesta.delivery.github_client import GitHubRestClient, resolve_token
+        from attesta.delivery.github_pr import open_pull_request
+        gh, by_id = GitHubRestClient(resolve_token()), {f.id: f for f in _fs(event)}
+        for fid, mode in decisions.items():
+            prop = next(p for p in props[fid] if p.mode == mode)
+            url = open_pull_request(gh, repo, by_id[fid], prop)
+            if url:
+                deliveries[fid] = url
+    return {**event, "decisions": decisions, "deliveries": deliveries}
 
 
 def evidence_handler(event, context):

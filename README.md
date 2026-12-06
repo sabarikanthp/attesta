@@ -28,7 +28,7 @@ attesta check --region us-east-1            # PASS/FAIL for identity, Security H
 attesta run --region us-east-1 --framework soc2
 ```
 
-`attesta run` collects findings, ranks them, prepares fixes, asks you in the terminal which mode to use, then writes `attesta-out/report.html` and `report.md`. Add `--repo PATH` to include a Terraform repo (a `terraform.tfstate` and optional `plan.json` refresh-only plan in that folder).
+`attesta run` collects findings, ranks them, prepares fixes, asks you in the terminal which mode to use, then writes `attesta-out/report.html` and `report.md`. Add `--github-repo owner/name` to open Terraform fixes as pull requests (token from `GITHUB_TOKEN` or `gh auth token`). Add `--repo PATH` to include a Terraform repo (a `terraform.tfstate` and optional `plan.json` refresh-only plan in that folder).
 
 See [docs/aws-verification.md](docs/aws-verification.md) for a step-by-step account test and the deployed workflow.
 

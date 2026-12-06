@@ -28,3 +28,15 @@ variable "approval_timeout_seconds" {
   type    = number
   default = 86400
 }
+
+variable "github_repo" {
+  type        = string
+  default     = ""
+  description = "owner/name that receives pull requests; empty disables PR delivery"
+}
+
+variable "github_secret_arn" {
+  type        = string
+  default     = ""
+  description = "Secrets Manager secret holding a GitHub token with contents and pull-request write access"
+}

@@ -30,6 +30,13 @@ data "aws_iam_policy_document" "agent" {
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.approvals.arn]
   }
+  dynamic "statement" {
+    for_each = var.github_secret_arn == "" ? [] : [1]
+    content {
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [var.github_secret_arn]
+    }
+  }
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["arn:aws:logs:*:*:log-group:/aws/lambda/${var.name_prefix}-*:*"]

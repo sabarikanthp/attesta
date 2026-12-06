@@ -78,9 +78,13 @@ def cmd_run(a):
     from attesta.remediation.terraform_runner import SubprocessTerraformRunner
     repo = Path(a.repo) if a.repo else None
     s = boto3.Session(region_name=a.region)
+    github = None
+    if a.github_repo:
+        from attesta.delivery.github_client import GitHubRestClient, resolve_token
+        github = GitHubRestClient(resolve_token())
     approve = (lambda r, p: {"default_mode": a.default_mode}) if a.yes else _prompt
     run = run_local(s, repo=repo, framework=a.framework, default_mode=a.default_mode, model_id=a.model,
-                    approve=approve, runner=SubprocessTerraformRunner() if repo else None,
+                    approve=approve, github=github, github_repo=a.github_repo, runner=SubprocessTerraformRunner() if repo else None,
                     say=lambda m: print(_c("â€º", "#2563eb", True), m))
     summarize(run, Path(a.out))
     return 0 if run.status in ("completed", "rejected") else 1
@@ -123,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--repo")
     r.add_argument("--framework", choices=["soc2", "hipaa"], default="soc2")
     r.add_argument("--default-mode", choices=MODES, dest="default_mode")
+    r.add_argument("--github-repo", help="owner/name; Terraform fixes are opened as pull requests here")
     r.add_argument("--yes", action="store_true", help="approve all with the default mode (needs --default-mode)")
     r.add_argument("--out", default="attesta-out")
     r.set_defaults(fn=cmd_run)
