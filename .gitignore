@@ -11,3 +11,4 @@ __pycache__/
 compliance-agent-*.md
 *-design.md
 *-plan.md
+.terraform.lock.hcl
