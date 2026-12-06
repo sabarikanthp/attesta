@@ -8,6 +8,7 @@ from pathlib import Path
 from attesta.agents.evidence import draft_evidence
 from attesta.agents.fix import propose
 from attesta.agents.triage import triage
+from attesta.agents.model import ModelOutputError
 from attesta.approval import parse_decisions
 from attesta.budget import BudgetExceeded, RunBudget
 from attesta.classify import classify, load_drift, load_state_index
@@ -40,8 +41,11 @@ def run_local(session, *, repo: Path | None, framework: str, default_mode: str |
         by_id = {f.id: f for f in run.findings}
         for r in run.ranked:
             say(f"proposing fix {r.rank}/{len(run.ranked)}")
-            props, notes = propose(by_id[r.finding_id], run.classes[r.finding_id], repo is not None,
-                                   bedrock, model_id, budget, runner, repo)
+            try:
+                props, notes = propose(by_id[r.finding_id], run.classes[r.finding_id], repo is not None,
+                                       bedrock, model_id, budget, runner, repo)
+            except ModelOutputError as e:
+                props, notes = [], [f"fix skipped for {r.finding_id}: {e}"]
             run.proposals[r.finding_id] = props
             run.notes += notes
         payload = approve(run.ranked, run.proposals)

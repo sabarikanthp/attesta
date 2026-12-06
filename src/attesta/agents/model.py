@@ -27,7 +27,7 @@ def invoke_json(client, model_id: str, system: str, user: str, budget: RunBudget
         modelId=model_id,
         system=[{"text": f"{system}\n{SYSTEM_RULES}"}],
         messages=[{"role": "user", "content": [{"text": user}]}],
-        inferenceConfig={"maxTokens": 2000, "temperature": 0},
+        inferenceConfig={"maxTokens": 4000, "temperature": 0},
     )
     if guardrail:
         kwargs["guardrailConfig"] = guardrail

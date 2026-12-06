@@ -12,7 +12,7 @@ SYSTEM = (
     '{"manual":{"steps":[str],"verify":str},"script":{"body":str,"rollback":str},'
     '"terraform":{"diff":str,"variant":"fix|revert|adopt|import"}}. '
     "Scripts must be only `aws` CLI lines, quote every identifier, honor a DRY_RUN variable. "
-    "Omit modes you cannot do safely."
+    "Omit modes you cannot do safely. Be concise: at most 6 manual steps, no markdown fences."
 )
 
 
