@@ -1,0 +1,261 @@
+{
+  "Comment": "Attesta run",
+  "StartAt": "Collect",
+  "States": {
+    "Collect": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.collect}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "p.$": "$.Payload"
+      },
+      "ResultPath": "$.result",
+      "OutputPath": "$.result.p",
+      "Next": "Triage",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BudgetExceeded"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportBudget"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ]
+    },
+    "Triage": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.triage}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "p.$": "$.Payload"
+      },
+      "ResultPath": "$.result",
+      "OutputPath": "$.result.p",
+      "Next": "Fix",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BudgetExceeded"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportBudget"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ]
+    },
+    "Fix": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.fix}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "p.$": "$.Payload"
+      },
+      "ResultPath": "$.result",
+      "OutputPath": "$.result.p",
+      "Next": "Approval",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BudgetExceeded"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportBudget"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ]
+    },
+    "Approval": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "TimeoutSeconds": "${timeout}",
+      "Parameters": {
+        "FunctionName": "${fn.request_approval}",
+        "Payload": {
+          "run_id.$": "$$.Execution.Name",
+          "task_token.$": "$$.Task.Token",
+          "ranked.$": "$.ranked",
+          "proposals.$": "$.proposals"
+        }
+      },
+      "ResultPath": "$.approval",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "Rejected"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportRejected"
+        },
+        {
+          "ErrorEquals": [
+            "States.Timeout"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportTimedOut"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ],
+      "Next": "Deliver"
+    },
+    "Deliver": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.deliver}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "p.$": "$.Payload"
+      },
+      "ResultPath": "$.result",
+      "OutputPath": "$.result.p",
+      "Next": "Evidence",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BudgetExceeded"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportBudget"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ]
+    },
+    "Evidence": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.evidence}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "p.$": "$.Payload"
+      },
+      "ResultPath": "$.result",
+      "OutputPath": "$.result.p",
+      "Next": "Done",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "BudgetExceeded"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportBudget"
+        },
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "ReportFailed"
+        }
+      ]
+    },
+    "Done": {
+      "Type": "Succeed"
+    },
+    "Failed": {
+      "Type": "Fail"
+    },
+    "ReportRejected": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.report_failure}",
+        "Payload": {
+          "status": "rejected",
+          "run_id.$": "$$.Execution.Name",
+          "error.$": "$.error",
+          "budget.$": "$.budget"
+        }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "ReportTimedOut": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.report_failure}",
+        "Payload": {
+          "status": "timed_out",
+          "run_id.$": "$$.Execution.Name",
+          "error.$": "$.error",
+          "budget.$": "$.budget"
+        }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "ReportBudget": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.report_failure}",
+        "Payload": {
+          "status": "budget_exceeded",
+          "run_id.$": "$$.Execution.Name",
+          "error.$": "$.error",
+          "budget.$": "$.budget"
+        }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "ReportFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fn.report_failure}",
+        "Payload": {
+          "status": "failed",
+          "run_id.$": "$$.Execution.Name",
+          "error.$": "$.error",
+          "budget.$": "$.budget"
+        }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    }
+  }
+}

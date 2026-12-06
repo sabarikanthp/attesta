@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+*.tfstate*
+.terraform/
+*.tfvars
+.env
+# private planning docs must never be committed
+compliance-agent-*.md
+*-design.md
+*-plan.md
