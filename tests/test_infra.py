@@ -1,25 +1,31 @@
-import json
+import re
 from pathlib import Path
 
 TF = Path(__file__).parent.parent / "infra" / "terraform"
-ASL = json.loads((TF / "state_machine.asl.json.tftpl").read_text().replace("${timeout}", "60"))
+IAM = (TF / "iam.tf").read_text()
 
 
-def test_task_states_have_catch_and_failure_paths_skip_delivery():
-    for name, st in ASL["States"].items():
-        if st["Type"] == "Task" and not name.startswith("Report"):
-            assert st["Catch"], name
-        if name.startswith("Report"):
-            assert st["Next"] == "Failed"
-    assert "Deliver" not in json.dumps({k: v for k, v in ASL["States"].items() if k.startswith("Report")})
+def block(name):
+    m = re.search(r'data "aws_iam_policy_document" "%s" \{(.*?)\n\}\n' % name, IAM, re.S)
+    return m.group(1)
 
 
-def test_approval_waits_for_token_with_timeout():
-    a = ASL["States"]["Approval"]
-    assert a["Resource"].endswith("waitForTaskToken") and a["TimeoutSeconds"]
+def test_reader_policy_has_no_resource_changing_actions():
+    text = block("reader")
+    for bad in (":Put", ":Create", ":Delete", ":Update", ":Revoke", ":Enable", ":Start"):
+        hits = [l for l in text.splitlines() if bad in l and "dynamodb:PutItem" not in l and "logs:" not in l]
+        assert not hits, hits
 
 
-def test_agent_role_has_no_writes_beyond_reports_and_sns():
-    text = (TF / "iam.tf").read_text()
-    writes = [l for l in text.splitlines() if '"' in l and any(v in l for v in (":Put", ":Create", ":Delete", ":Update"))]
-    assert all("s3:PutObject" in l or "logs:" in l for l in writes)
+def test_api_and_scan_roles_use_reader_policy_only():
+    assert IAM.count("data.aws_iam_policy_document.reader.json") == 2
+
+
+def test_write_actions_live_only_in_actions_policy():
+    assert "s3:PutBucketPublicAccessBlock" in block("actions")
+    assert "s3:PutBucketPublicAccessBlock" not in block("reader")
+
+
+def test_api_route_requires_jwt():
+    main = (TF / "main.tf").read_text()
+    assert 'authorization_type = "JWT"' in main and "allow_admin_create_user_only = true" in main

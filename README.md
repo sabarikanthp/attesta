@@ -1,46 +1,55 @@
 # Attesta
 
-Attesta reads AWS Security Hub findings, ranks them by real risk, proposes reviewable fixes, and drafts audit evidence. Nothing is changed until a person approves.
+Attesta watches an AWS account for compliance problems, explains each one in plain language, and helps you fix it. It is built for people who are not engineers: everything is set up and operated from a web app, with a short setup wizard.
 
-It does not replace Security Hub, Config or Audit Manager. It uses them as the data source and adds the layer on top.
+It does not replace Security Hub, Config or Audit Manager. It uses them as the data source and adds the layer on top: ranking, explanations, fixes you can approve, and audit evidence.
 
 ## What you get
 
-- **A dashboard report** (`report.html`): severity and classification charts, a budget gauge, filterable finding cards, expandable fixes, an evidence table and sticky navigation. One self-contained file, light and dark aware.
-- **Three fix modes per finding**: a Terraform change (validated with `terraform plan` first), a manual checklist, or an AWS CLI script with a dry-run guard and a rollback. Attesta never runs scripts or applies changes.
-- **Resources outside Terraform**: findings are classified as managed, drifted, or unmanaged. With no repo, everything is unmanaged and only manual and script modes apply.
-- **Safety limits**: an approval gate, a per-run token and step budget, read-only AWS access for the analysis steps, Bedrock Guardrails, and untrusted finding text kept inside delimited data blocks.
-- **Evidence drafts** mapped to SOC 2 or HIPAA control ids, citing the finding behind each entry.
+- **A setup wizard and settings screens.** Pick the frameworks you care about (SOC 2, HIPAA, NIST 800-53, CIS, PCI DSS), choose how often to scan, and decide how fixes are handled. No command line needed.
+- **Scheduled scans.** Hourly by default, or every 6 hours, daily, or only on demand. New serious issues can be emailed to you.
+- **A dashboard.** Severity and framework charts, a trend line, and a "fix these first" list.
+- **For every issue:** what was found, why it matters, and how to fix it your way:
+  - **Fix it for me**: a small set of well-understood fixes (blocking public buckets, closing SSH/RDP to the world, turning on versioning, a stronger password policy) applied with one click after you confirm. Optionally applied automatically as soon as they are found.
+  - **Step-by-step instructions** for the console.
+  - **A script** with a dry-run switch and an undo, which you run yourself.
+  - **A pull request** to your repository with the proposed fix.
+- **Re-check.** After you fix something, press Re-check to confirm it worked.
+- **Evidence drafts** for audits, citing the issues behind each statement.
+- **Safety limits:** a human approves every change, fixes come from a reviewed list rather than from model-written commands, scripts pass a strict validator and are never run for you, token budgets cap model use, and writes are isolated in one narrowly scoped function.
 
-## Quick start
+## Try the interface without AWS
+
+Serve the `web` folder and open it with `?demo` for sample data:
 
 ```
-pip install -e .
-attesta demo            # renders attesta-out/report.html from sample data, no AWS needed
+cd web
+python -m http.server 8000
+# open http://localhost:8000/?demo
 ```
 
-## Try it on a real AWS account
+## Deploy to your AWS account
 
-Use a sandbox account with Security Hub enabled and Bedrock model access granted.
-
-```
-attesta check --region us-east-1            # PASS/FAIL for identity, Security Hub, Bedrock
-attesta run --region us-east-1 --framework soc2
-```
-
-`attesta run` collects findings, ranks them, prepares fixes, asks you in the terminal which mode to use, then writes `attesta-out/report.html` and `report.md`. Add `--github-repo owner/name` to open Terraform fixes as pull requests (token from `GITHUB_TOKEN` or `gh auth token`). Add `--repo PATH` to include a Terraform repo (a `terraform.tfstate` and optional `plan.json` refresh-only plan in that folder).
-
-See [docs/aws-verification.md](docs/aws-verification.md) for a step-by-step account test and the deployed workflow.
-
-## Deploy the workflow
-
-`infra/terraform` creates the Step Functions workflow, Lambda functions, an encrypted reports bucket, an SNS approval topic and a guardrail. Names derive from `name_prefix`.
+Requires Terraform, an AWS account, and Bedrock model access.
 
 ```
 cd infra/terraform
 terraform init
-terraform apply -var model_id=<bedrock model or inference profile id>
+terraform apply -var model_id=<bedrock model or inference profile id> -var admin_email=you@example.com
 ```
+
+Terraform prints the site address and emails the admin a sign-in invitation. Open the site, sign in, and follow the wizard. It checks Security Hub, AWS Config and model access, and can turn the first two on for you.
+
+## Command line (optional, for developers)
+
+```
+pip install -e .
+attesta demo      # sample report, no AWS needed
+attesta check     # verify AWS access
+attesta run       # one-off local run with a terminal prompt
+```
+
+More: [docs/architecture.md](docs/architecture.md), [docs/aws-verification.md](docs/aws-verification.md).
 
 ## Development
 
@@ -49,5 +58,3 @@ pip install -e . pytest
 python -m pytest
 python scripts/install_hooks.py   # pre-commit scan for identifiers and secrets
 ```
-
-Architecture notes: [docs/architecture.md](docs/architecture.md).

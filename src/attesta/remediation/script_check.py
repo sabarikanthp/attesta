@@ -2,7 +2,9 @@ import re
 
 GUARD = 'run() { if [ -n "${DRY_RUN:-}" ]; then echo "$@"; else "$@"; fi; }'
 BAD = [";", "&&", "||", "`", "$(", "|", ">", "<"]
-QUOTED_OR_SAFE = re.compile(r"^aws [a-z0-9-]+ [a-z0-9-]+( --?[a-z0-9-]+( ([\"'][^\"']*[\"']|[A-Za-z0-9_./:=,@+-]+|\"?\$[A-Za-z_]+\"?))?)*$")
+# Arguments are literal: double-quoted (no $, backtick or backslash), single-quoted (no $ or backtick), or a bare token.
+ARG = r"(\"[^\"$`\\]*\"|'[^'$`]*'|[A-Za-z0-9_./:=,@+-]+)"
+QUOTED_OR_SAFE = re.compile(r"^aws [a-z0-9-]+ [a-z0-9-]+( --?[a-z0-9-]+( " + ARG + r")?)*$")
 
 
 def validate_script(script: str) -> list[str]:

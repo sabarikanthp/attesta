@@ -5,13 +5,15 @@ from pathlib import Path
 from attesta.agents.model import data_block, invoke_json
 from attesta.models import Classification, Finding, Proposal
 from attesta.remediation.modes import available_modes
-from attesta.remediation.script_check import validate_script
+from attesta.remediation.script_check import GUARD, validate_script
 
 SYSTEM = (
     "You are a cloud remediation engineer. Return JSON: "
     '{"manual":{"steps":[str],"verify":str},"script":{"body":str,"rollback":str},'
     '"terraform":{"diff":str,"variant":"fix|revert|adopt|import"}}. '
-    "Scripts must be only `aws` CLI lines, quote every identifier, honor a DRY_RUN variable. "
+    "Script format is strict: line 1 `set -euo pipefail`; line 2 exactly this guard: " + GUARD + " ; then ONLY lines of the form "
+    '`run aws <service> <operation> --flag "literal value"`. No variables, no echo, no if, no pipes, no line continuations. '
+    "Rollback uses the same format. If the fix needs more than that, omit the script. "
     "Omit modes you cannot do safely. Be concise: at most 6 manual steps, no markdown fences."
 )
 

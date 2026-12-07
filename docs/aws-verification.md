@@ -1,27 +1,12 @@
 # Verifying in a real AWS account
 
-Use a sandbox account. Costs are a few cents for a small run.
+Use a sandbox account. Costs are small (Lambda, DynamoDB on demand, CloudFront, plus Security Hub and Config while enabled).
 
-## Prerequisites
-
-1. Security Hub enabled with the AWS Foundational Security Best Practices standard (it needs AWS Config recording; Security Hub can enable it).
-2. Bedrock model access granted for the model you pass with `--model`.
-3. Credentials in your shell (`aws login` or an SSO profile) with read access to Security Hub and invoke access to Bedrock.
-4. At least a few findings. Create cheap ones on purpose: an S3 bucket with public access block disabled, a security group open on port 22, an account without a password policy. Delete them afterwards.
-
-## Local run (no deployment)
-
-1. `attesta check --region <region>` and confirm three PASS lines.
-2. `attesta run --region <region> --framework soc2` and choose a mode at the prompt.
-3. Open `attesta-out/report.html`. Expect: ranked findings, per-finding fixes, an evidence table, and token usage under the budget.
-4. Re-run and answer `n` at the prompt. Expect status `rejected` and a report that states nothing was delivered.
-
-## Deployed workflow
-
-1. `terraform apply -var model_id=<id> -var notify_email=<your address>` in `infra/terraform`, then confirm the SNS subscription email.
-2. Start it: `aws stepfunctions start-execution --state-machine-arn <output> --input "{}"`.
-3. The approval email contains a task token. Reply with `attesta approve --run-id <id> --token <token> --decisions decisions.json`, where the file holds `{"default_mode": "manual"}` or `{"rejected": true}`.
-4. Check the reports bucket for `runs/<id>/report.html`.
-5. `terraform destroy` when finished.
+1. Deploy: `terraform apply -var model_id=<id> -var admin_email=<your address>` in `infra/terraform`.
+2. Open the printed `site_url`, sign in with the emailed temporary password, and complete the wizard. It reports whether Security Hub, the compliance standards, AWS Config and model access are ready, and can enable the first three.
+3. To create something to find, apply `infra/testbed` (deliberately misconfigured, tagged, temporary resources). Findings take roughly 10 to 30 minutes to appear.
+4. Press **Scan now**. Open an issue to see why it matters and the fix options. If a one-click fix exists, apply it, then press **Re-check**.
+5. Open **Reports**, choose a framework, and create an evidence draft.
+6. Clean up: `terraform destroy` in `infra/testbed` and in `infra/terraform`, and disable Security Hub and stop the Config recorder if you turned them on only for testing.
 
 Record results privately; do not commit real account ids or output.

@@ -1,0 +1,7 @@
+{
+  "soc2": {"name": "SOC 2", "blurb": "Security controls auditors ask for most often. Checked with the AWS best-practices standard.", "standards": ["aws-foundational-security-best-practices"]},
+  "hipaa": {"name": "HIPAA", "blurb": "Safeguards for health data. Checked with the AWS best-practices standard.", "standards": ["aws-foundational-security-best-practices"]},
+  "nist": {"name": "NIST 800-53", "blurb": "US government security control catalog.", "standards": ["nist-800-53"]},
+  "cis": {"name": "CIS AWS Foundations", "blurb": "Widely used hardening checklist for AWS accounts.", "standards": ["cis-aws-foundations-benchmark"]},
+  "pci": {"name": "PCI DSS", "blurb": "Rules for handling payment card data.", "standards": ["pci-dss"]}
+}

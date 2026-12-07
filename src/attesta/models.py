@@ -20,6 +20,9 @@ class Finding:
     resource_type: str
     control_ids: tuple[str, ...] = ()
     description: str = ""
+    standards: tuple[str, ...] = ()
+    security_control: str = ""
+    config_rule: str = ""
 
 
 @dataclass(frozen=True)
