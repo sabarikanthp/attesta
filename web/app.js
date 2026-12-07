@@ -279,7 +279,7 @@ function settingsPage() {
 
 /* ---------- setup wizard ---------- */
 function wizard() {
-  let step = 0;
+  let step = Number(new URLSearchParams(location.search).get("step") || 0);
   const d = {frameworks: S.settings.frameworks, scan_every: S.settings.scan_every === "off" ? "1h" : S.settings.scan_every, auto_fix: S.settings.auto_fix}, N = 5, box = h("div", {class: "wiz"});
   const nav = (next, back = true, label = "Continue") => h("div", {class: "actions"}, back ? h("button", {class: "btn", onclick: () => { step--; draw(); }}, "Back") : h("span"), h("button", {class: "btn primary", onclick: next}, label));
   const advance = (patch) => async () => { try { await api("/api/settings", "PUT", patch()); step++; draw(); } catch (e) { toast(e.message); } };

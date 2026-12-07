@@ -18,6 +18,18 @@ It does not replace Security Hub, Config or Audit Manager. It uses them as the d
 - **Evidence drafts** for audits, citing the issues behind each statement.
 - **Safety limits:** a human approves every change, fixes come from a reviewed list rather than from model-written commands, scripts pass a strict validator and are never run for you, token budgets cap model use, and writes are isolated in one narrowly scoped function.
 
+## Screenshots
+
+The images below use built-in sample data.
+
+![Overview with severity chart, trend and the issues to fix first](docs/screenshots/overview.png)
+
+| | |
+|---|---|
+| ![Issues list with one-click fix tags](docs/screenshots/issues.png) | ![Issue details: what was found, why it matters, how to fix it](docs/screenshots/issue-detail.png) |
+| ![Setup wizard: choose frameworks](docs/screenshots/wizard-frameworks.png) | ![Setup wizard: account checks](docs/screenshots/wizard-checks.png) |
+| ![Settings](docs/screenshots/settings.png) | ![Dark mode](docs/screenshots/overview-dark.png) |
+
 ## Try the interface without AWS
 
 Serve the `web` folder and open it with `?demo` for sample data:
