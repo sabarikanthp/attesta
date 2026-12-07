@@ -84,7 +84,18 @@ def _pw_verify(f, c):
         return False
 
 
+def _config_apply(f, c):
+    from attesta.actions import enable_config
+    res = enable_config(c)
+    return {"summary": "Turned on AWS Config recording for all supported resources.", "before": None, "bucket": res.get("bucket")}
+
+
+def _config_verify(f, c):
+    return any(r.get("recording") for r in c("config").describe_configuration_recorder_status().get("ConfigurationRecordersStatus", []))
+
+
 REMEDIATORS = {
+    "Config.1": dict(apply=_config_apply, verify=_config_verify, preview="Turn on AWS Config recording. This creates a private storage bucket for its records and costs a few dollars a month."),
     **{k: dict(apply=_s3_pab_apply, verify=_s3_pab_verify, preview="Block all public access on this bucket. Existing public links stop working.") for k in ("S3.2", "S3.3", "S3.8")},
     "S3.14": dict(apply=_ver_apply, verify=_ver_verify, preview="Turn on versioning so deleted or overwritten files can be recovered."),
     **{k: dict(apply=_sg_apply, verify=_sg_verify, preview="Remove firewall rules that allow remote-admin ports (SSH/RDP) from anywhere on the internet. Connections from the internet will stop.") for k in ("EC2.13", "EC2.18", "EC2.19", "EC2.53", "EC2.54")},

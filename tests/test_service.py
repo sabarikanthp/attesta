@@ -123,3 +123,8 @@ def test_api_routes_and_errors():
         assert api.handler(ev)["statusCode"] == 400
     finally:
         _ctx.clear()
+
+
+def test_config_control_has_automatic_fix():
+    f = Finding("c", "Config", "CRITICAL", None, "AwsAccount", security_control="Config.1")
+    assert remediators.supported(f) and "AWS Config" in remediators.preview(f)

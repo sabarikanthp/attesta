@@ -139,16 +139,38 @@ function rowFor(f) {
     h("div", {class: "grow"}, h("div", {class: "t"}, f.title), h("div", {class: "mut small"}, f.resource_arn || "Whole account")),
     f.auto_fix_available ? h("span", {class: "pill"}, "1-click fix") : null, h("span", {class: "small st-" + f.status}, STATUS[f.status]));
 }
+function bulkFix(list) {
+  let ok = false;
+  const box = h("div", {class: "drawer", role: "dialog", "aria-label": "Fix automatically"}), close = () => { scrim.remove(); box.remove(); };
+  const scrim = h("div", {class: "scrim", onclick: close});
+  function draw(progress) {
+    box.replaceChildren(h("h1", {style: "font-size:22px"}, `Fix ${list.length} issue${list.length > 1 ? "s" : ""} automatically`), h("p", {class: "mut"}, "Here is exactly what will change in your AWS account:"),
+      list.map((f, i) => h("div", {class: "card", style: "margin-bottom:10px"}, h("div", {style: "display:flex;gap:8px;align-items:center"}, h("span", {class: "pill sev " + f.severity}, NICE[f.severity]), h("b", {}, f.title), h("span", {style: "flex:1"}), progress ? h("span", {class: "small"}, progress[i] || "…") : null),
+        h("p", {class: "small", style: "margin:8px 0 0"}, f.auto_fix_preview))),
+      h("label", {class: "small"}, h("input", {type: "checkbox", checked: ok, disabled: !!progress, onchange: (e) => { ok = e.target.checked; draw(); }}), " I understand these change my AWS account"),
+      h("div", {style: "display:flex;gap:10px;margin-top:14px"}, h("button", {class: "btn primary", disabled: !ok || !!progress, onclick: run}, "Apply all fixes"), h("button", {class: "btn", onclick: close}, progress ? "Close" : "Cancel")));
+  }
+  async function run() {
+    const prog = []; draw(prog);
+    for (let i = 0; i < list.length; i++) {
+      try { await api(`/api/findings/${list[i].key}/resolve`, "POST", {mode: "auto"}); prog[i] = "✓ done"; } catch (e) { prog[i] = "✗ " + e.message.slice(0, 60); }
+      draw(prog);
+    }
+    await refresh(); toast("Finished. Use Re-check on each issue to confirm."); route();
+  }
+  draw(); $("#app").append(scrim, box);
+}
 function findingsPage() {
   const rows = FINDINGS.filter((f) => (!filt.severity || f.severity === filt.severity) && (!filt.status || f.status === filt.status) && (!filt.framework || (f.frameworks || []).includes(filt.framework)) && (!filt.q || (f.title + (f.resource_arn || "")).toLowerCase().includes(filt.q.toLowerCase())));
   const chip = (group, val, label) => h("button", {class: "chip" + (filt[group] === val ? " on" : ""), onclick: () => { filt[group] = val; route(); }}, label);
-  const multi = S.settings.frameworks.length > 1;
+  const multi = S.settings.frameworks.length > 1, auto = rows.filter((f) => f.auto_fix_available && f.status === "open");
   const search = h("input", {type: "text", placeholder: "Search issues…", value: filt.q, "aria-label": "Search issues", style: "margin-bottom:14px"});
   search.addEventListener("input", () => { filt.q = search.value; clearTimeout(window._t); window._t = setTimeout(async () => { await route(); const i = $("input[type=text]"); i.focus(); i.setSelectionRange(99, 99); }, 300); });
   return shell("findings", [
     h("div", {class: "top"}, h("div", {class: "grow"}, h("h1", {}, "Issues"), h("p", {class: "mut"}, "Everything the scan found, most serious first. Pick one to see why it matters and how to fix it."))),
     h("div", {class: "chips"}, chip("status", "open", "Needs attention"), chip("status", "awaiting_check", "Waiting for re-check"), chip("status", "resolved", "Fixed"), chip("status", "", "All")),
     h("div", {class: "chips"}, chip("severity", "", "Any severity"), SEV.slice(0, 4).map((s) => chip("severity", s, NICE[s])), multi ? S.settings.frameworks.map((f) => chip("framework", filt.framework === f ? "" : f, S.frameworks[f].name)) : null),
+    auto.length ? h("div", {class: "card", style: "margin-bottom:14px;display:flex;gap:14px;align-items:center;border-color:var(--brand)"}, h("span", {style: "font-size:22px"}, "✨"), h("div", {style: "flex:1"}, h("b", {}, `${auto.length} issue${auto.length > 1 ? "s" : ""} can be fixed automatically`), h("div", {class: "small mut"}, "Review what will change, then fix them in one go.")), h("button", {class: "btn primary", onclick: () => bulkFix(auto)}, "Review and fix")) : null,
     search,
     h("div", {class: "card", style: "padding:0"}, rows.length ? rows.map(rowFor) : h("div", {class: "empty"}, h("h2", {}, "Nothing here"), h("p", {}, filt.status === "open" ? "No open issues match. Nice work." : "No issues match these filters."))),
   ]);
