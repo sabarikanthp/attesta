@@ -29,3 +29,8 @@ def test_write_actions_live_only_in_actions_policy():
 def test_api_route_requires_jwt():
     main = (TF / "main.tf").read_text()
     assert 'authorization_type = "JWT"' in main and "allow_admin_create_user_only = true" in main
+
+
+def test_preflight_route_is_not_authorized():
+    main = (TF / "main.tf").read_text()
+    assert 'route_key          = "OPTIONS /api/{proxy+}"' in main

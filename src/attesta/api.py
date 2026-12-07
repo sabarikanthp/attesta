@@ -119,6 +119,8 @@ def route(method, path, body, query, d=None):
 
 def handler(event, context=None):
     http = event["requestContext"]["http"]
+    if http["method"] == "OPTIONS":
+        return {"statusCode": 204, "headers": {}, "body": ""}
     body = json.loads(event["body"]) if event.get("body") else {}
     try:
         return _json(200, route(http["method"], http["path"], body, event.get("queryStringParameters") or {}))
