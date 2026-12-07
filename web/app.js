@@ -145,7 +145,7 @@ function bulkFix(list) {
   const scrim = h("div", {class: "scrim", onclick: close});
   function draw(progress) {
     box.replaceChildren(h("h1", {style: "font-size:22px"}, `Fix ${list.length} issue${list.length > 1 ? "s" : ""} automatically`), h("p", {class: "mut"}, "Here is exactly what will change in your AWS account:"),
-      list.map((f, i) => h("div", {class: "card", style: "margin-bottom:10px"}, h("div", {style: "display:flex;gap:8px;align-items:center"}, h("span", {class: "pill sev " + f.severity}, NICE[f.severity]), h("b", {}, f.title), h("span", {style: "flex:1"}), progress ? h("span", {class: "small"}, progress[i] || "…") : null),
+      ...list.map((f, i) => h("div", {class: "card", style: "margin-bottom:10px"}, h("div", {style: "display:flex;gap:8px;align-items:center"}, h("span", {class: "pill sev " + f.severity}, NICE[f.severity]), h("b", {}, f.title), h("span", {style: "flex:1"}), progress ? h("span", {class: "small"}, progress[i] || "…") : null),
         h("p", {class: "small", style: "margin:8px 0 0"}, f.auto_fix_preview))),
       h("label", {class: "small"}, h("input", {type: "checkbox", checked: ok, disabled: !!progress, onchange: (e) => { ok = e.target.checked; draw(); }}), " I understand these change my AWS account"),
       h("div", {style: "display:flex;gap:10px;margin-top:14px"}, h("button", {class: "btn good", disabled: !ok || !!progress, onclick: run}, "Apply all fixes"), h("button", {class: "btn", onclick: close}, progress ? "Close" : "Cancel")));
