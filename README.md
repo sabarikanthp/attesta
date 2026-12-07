@@ -32,7 +32,9 @@ The images below use built-in sample data.
 
 ## Try the interface without AWS
 
-Serve the `web` folder and open it with `?demo` for sample data:
+Open the live demo from the **Website** link in the repository sidebar (sample data, no sign-in, nothing is saved).
+
+Or serve the `web` folder and open it with `?demo` for sample data:
 
 ```
 cd web

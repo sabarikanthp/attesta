@@ -322,7 +322,9 @@ async function route() {
   } catch (e) { $("#app").replaceChildren(h("div", {class: "empty"}, h("h2", {}, "Something went wrong"), h("p", {}, e.message), h("button", {class: "btn", onclick: () => location.reload()}, "Reload"))); }
 }
 (async () => {
-  CFG = new URLSearchParams(location.search).has("demo") ? {demo: true} : await (await fetch("/config.json")).json();
+  // No config.json (for example on a static demo host) means demo mode with sample data.
+  CFG = {demo: true};
+  if (!new URLSearchParams(location.search).has("demo")) { try { CFG = await (await fetch("config.json")).json(); } catch { CFG = {demo: true}; } }
   if (CFG.demo) await new Promise((res) => document.head.append(Object.assign(document.createElement("script"), {src: "demo.js", onload: res})));
   const code = new URLSearchParams(location.search).get("code");
   if (code) { await tokenCall({grant_type: "authorization_code", code, code_verifier: sessionStorage.getItem("pkce")}); history.replaceState({}, "", "/"); }
