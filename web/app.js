@@ -137,7 +137,7 @@ const filt = {severity: "", status: "open", framework: "", q: ""};
 function rowFor(f) {
   return h("a", {class: "row", href: "#/findings/" + f.key}, h("span", {class: "pill sev " + f.severity}, NICE[f.severity] || f.severity),
     h("div", {class: "grow"}, h("div", {class: "t"}, f.title), h("div", {class: "mut small"}, f.resource_arn || "Whole account")),
-    f.auto_fix_available ? h("span", {class: "pill"}, "1-click fix") : null, h("span", {class: "small st-" + f.status}, STATUS[f.status]));
+    f.auto_fix_available ? h("span", {class: "pill good"}, "1-click fix") : null, h("span", {class: "small st-" + f.status}, STATUS[f.status]));
 }
 function bulkFix(list) {
   let ok = false;
@@ -148,7 +148,7 @@ function bulkFix(list) {
       list.map((f, i) => h("div", {class: "card", style: "margin-bottom:10px"}, h("div", {style: "display:flex;gap:8px;align-items:center"}, h("span", {class: "pill sev " + f.severity}, NICE[f.severity]), h("b", {}, f.title), h("span", {style: "flex:1"}), progress ? h("span", {class: "small"}, progress[i] || "…") : null),
         h("p", {class: "small", style: "margin:8px 0 0"}, f.auto_fix_preview))),
       h("label", {class: "small"}, h("input", {type: "checkbox", checked: ok, disabled: !!progress, onchange: (e) => { ok = e.target.checked; draw(); }}), " I understand these change my AWS account"),
-      h("div", {style: "display:flex;gap:10px;margin-top:14px"}, h("button", {class: "btn primary", disabled: !ok || !!progress, onclick: run}, "Apply all fixes"), h("button", {class: "btn", onclick: close}, progress ? "Close" : "Cancel")));
+      h("div", {style: "display:flex;gap:10px;margin-top:14px"}, h("button", {class: "btn good", disabled: !ok || !!progress, onclick: run}, "Apply all fixes"), h("button", {class: "btn", onclick: close}, progress ? "Close" : "Cancel")));
   }
   async function run() {
     const prog = []; draw(prog);
@@ -170,7 +170,7 @@ function findingsPage() {
     h("div", {class: "top"}, h("div", {class: "grow"}, h("h1", {}, "Issues"), h("p", {class: "mut"}, "Everything the scan found, most serious first. Pick one to see why it matters and how to fix it."))),
     h("div", {class: "chips"}, chip("status", "open", "Needs attention"), chip("status", "awaiting_check", "Waiting for re-check"), chip("status", "resolved", "Fixed"), chip("status", "", "All")),
     h("div", {class: "chips"}, chip("severity", "", "Any severity"), SEV.slice(0, 4).map((s) => chip("severity", s, NICE[s])), multi ? S.settings.frameworks.map((f) => chip("framework", filt.framework === f ? "" : f, S.frameworks[f].name)) : null),
-    auto.length ? h("div", {class: "card", style: "margin-bottom:14px;display:flex;gap:14px;align-items:center;border-color:var(--brand)"}, h("span", {style: "font-size:22px"}, "✨"), h("div", {style: "flex:1"}, h("b", {}, `${auto.length} issue${auto.length > 1 ? "s" : ""} can be fixed automatically`), h("div", {class: "small mut"}, "Review what will change, then fix them in one go.")), h("button", {class: "btn primary", onclick: () => bulkFix(auto)}, "Review and fix")) : null,
+    auto.length ? h("div", {class: "card", style: "margin-bottom:14px;display:flex;gap:14px;align-items:center;border-color:var(--brand)"}, h("span", {style: "font-size:22px"}, "✨"), h("div", {style: "flex:1"}, h("b", {}, `${auto.length} issue${auto.length > 1 ? "s" : ""} can be fixed automatically`), h("div", {class: "small mut"}, "Review what will change, then fix them in one go.")), h("button", {class: "btn good", onclick: () => bulkFix(auto)}, "Review and fix")) : null,
     search,
     h("div", {class: "card", style: "padding:0"}, rows.length ? rows.map(rowFor) : h("div", {class: "empty"}, h("h2", {}, "Nothing here"), h("p", {}, filt.status === "open" ? "No open issues match. Nice work." : "No issues match these filters."))),
   ]);
@@ -191,7 +191,7 @@ async function detail(key) {
       h("h2", {}, "How would you like to fix it?"),
       f.auto_fix_available ? h("div", {class: "card", style: "margin-bottom:12px;border-color:var(--brand)"}, h("h3", {}, "✨ Fix it for me"), h("p", {class: "small"}, f.auto_fix_preview),
         h("label", {class: "small"}, h("input", {type: "checkbox", checked: confirmed, onchange: (e) => { confirmed = e.target.checked; draw(); }}), " I understand this changes my AWS account"),
-        h("div", {}, h("button", {class: "btn primary", disabled: !confirmed, style: "margin-top:10px", onclick: () => post("auto")}, "Apply fix"))) : null,
+        h("div", {}, h("button", {class: "btn good", disabled: !confirmed, style: "margin-top:10px", onclick: () => post("auto")}, "Apply fix"))) : null,
       h("div", {class: "card", style: "margin-bottom:12px"}, h("h3", {}, "Step-by-step instructions"),
         steps ? [h("pre", {}, steps.body), h("button", {class: "btn sm", onclick: () => post("manual")}, "I've done these steps")] : h("button", {class: "btn sm", onclick: makeGuide}, "Show me the steps")),
       h("div", {class: "card", style: "margin-bottom:12px"}, h("h3", {}, "Run a script"), h("p", {class: "small mut"}, "Review it first. It has a dry-run switch and a way to undo it. Attesta never runs it for you."),

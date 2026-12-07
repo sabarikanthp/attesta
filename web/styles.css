@@ -55,3 +55,5 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding
 @media(max-width:820px){.shell{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center}.side .foot{margin:0 0 0 auto}main{padding:18px}}
 @media print{.side,.btn{display:none!important}.shell{display:block}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.pill.good{background:var(--ok);color:#fff;border-color:transparent}
+.btn.good{background:var(--ok);color:#fff;border-color:transparent}
