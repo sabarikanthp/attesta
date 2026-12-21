@@ -194,7 +194,7 @@ def test_match_confirmed_creates_confirmed_finding():
     out = run_matches(s, [PAIR], r, FakeBedrock({"templates": ["CVE-2099-0001"]}, verdict("confirmed")), NOW, resolve=PUBLIC)
     (f,) = ext(s)
     assert r.checked == [("web.example.com", ["CVE-2099-0001"])] and f["confidence"] == "confirmed" and f["cve"] == "CVE-2099-0001"
-    assert f["severity"] == "HIGH" and out["findings"] == 1
+    assert f["severity"] == "HIGH" and out["findings"] == 1 and f["evidence"]["kev"] is True
 
 
 def test_match_inconclusive_possible_dismissed_nothing_and_no_hit_nothing():

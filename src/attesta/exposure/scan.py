@@ -36,7 +36,7 @@ def _verdict(hit: Hit, cve_id, bedrock, model_id, budget, guardrail) -> Verdict:
         return Verdict("inconclusive", "the validator was unavailable")
 
 
-def _record_hit(store, asset: Asset, hit: Hit, v: Verdict, cve: str | None, now: int) -> str | None:
+def _record_hit(store, asset: Asset, hit: Hit, v: Verdict, cve: str | None, now: int, kev: bool = False) -> str | None:
     if v.verdict == "dismissed":
         return None
     key = cve or hit.template_id
@@ -45,7 +45,7 @@ def _record_hit(store, asset: Asset, hit: Hit, v: Verdict, cve: str | None, now:
               description=f"A check-only template matched at {hit.matched_at}.",
               why=v.reason or "A check matched.", cve=cve,
               evidence={"template_id": hit.template_id, "matched_at": hit.matched_at, "request": hit.request, "response": hit.response,
-                        "validator": v.reason}, now=now)
+                        "validator": v.reason, "kev": kev}, now=now)
     return fx.external_id(asset.id, key)
 
 
@@ -211,7 +211,7 @@ def run_matches(store, pairs: list[dict], runner, bedrock, now: int, resolve: Ca
         hits = runner.check(asset.host, chosen)
         checked += 1
         for hit in hits:
-            if _record_hit(store, asset, hit, _verdict(hit, cve.id, bedrock, s["model_id"], budget, guardrail), cve.id, now):
+            if _record_hit(store, asset, hit, _verdict(hit, cve.id, bedrock, s["model_id"], budget, guardrail), cve.id, now, cve.kev):
                 found += 1
     return {"checked": checked, "findings": found, "skipped": skipped, "deferred": deferred}
 

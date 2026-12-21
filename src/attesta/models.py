@@ -23,6 +23,7 @@ class Finding:
     standards: tuple[str, ...] = ()
     security_control: str = ""
     config_rule: str = ""
+    target_ports: tuple[int, ...] = ()  # external findings: inclusive (from, to) range of the exposed security-group rule
 
 
 @dataclass(frozen=True)

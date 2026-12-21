@@ -13,6 +13,7 @@ from attesta.agents.model import ModelOutputError
 from attesta.agents.triage import triage
 from attesta.budget import BudgetExceeded, RunBudget
 from attesta.collect.securityhub import fetch_findings
+from attesta.exposure import findings as exposure_findings
 from attesta.frameworks import frameworks_of, in_scope
 from attesta.models import Classification, Finding
 from attesta.validate_ids import safe_id
@@ -47,7 +48,7 @@ def _event(item, name, detail=""):
 
 def to_finding(item: dict) -> Finding:
     f = {k: item[k] for k in (x.name for x in dataclasses.fields(Finding)) if k in item}
-    for k in ("control_ids", "standards"):
+    for k in ("control_ids", "standards", "target_ports"):
         f[k] = tuple(f.get(k, ()))
     return Finding(**f)
 
@@ -55,14 +56,17 @@ def to_finding(item: dict) -> Finding:
 def public(item: dict) -> dict:
     out = {k: v for k, v in item.items() if k != "history"}
     out["key"] = safe_id(item["id"])
+    out.setdefault("source", "securityhub")
     out["history"] = item.get("history", [])[-12:]
     out["auto_fix_available"] = remediators.supported(to_finding(item))
     out["auto_fix_preview"] = remediators.preview(to_finding(item))
     return out
 
 
-def list_findings(store, status=None, severity=None, framework=None) -> list[dict]:
+def list_findings(store, status=None, severity=None, framework=None, source=None) -> list[dict]:
     rows = [public(i) for i in store.query("FINDING")]
+    if source:
+        rows = [r for r in rows if r["source"] == source]
     if status:
         rows = [r for r in rows if r["status"] == status]
     if severity:
@@ -73,8 +77,17 @@ def list_findings(store, status=None, severity=None, framework=None) -> list[dic
     return rows
 
 
+def _external_summary(rows: list[dict]) -> dict:
+    live = [r for r in rows if r["status"] not in ("resolved", "accepted")]
+    return {"open": len(live), "confirmed": sum(1 for r in live if r.get("confidence") == "confirmed"),
+            "possible": sum(1 for r in live if r.get("confidence") == "possible"),
+            "kev_open": sum(1 for r in live if (r.get("evidence") or {}).get("kev")),
+            "accepted": sum(1 for r in rows if r["status"] == "accepted")}
+
+
 def summary(store) -> dict:
-    rows = store.query("FINDING")
+    everything = store.query("FINDING")
+    rows = [r for r in everything if r.get("source") != "external"]  # compliance counts stay Security Hub only
     open_ = [r for r in rows if r["status"] != "resolved"]
     by_sev = {s: sum(1 for r in open_ if r["severity"] == s) for s in SEV}
     fw: dict[str, int] = {}
@@ -82,7 +95,8 @@ def summary(store) -> dict:
         for f in r.get("frameworks", []):
             fw[f] = fw.get(f, 0) + 1
     return {"open": len(open_), "resolved": len(rows) - len(open_), "awaiting_check": sum(1 for r in open_ if r["status"] == "awaiting_check"),
-            "by_severity": by_sev, "by_framework": fw, "history": store.query("SCAN")[-30:]}
+            "by_severity": by_sev, "by_framework": fw, "history": store.query("SCAN")[-30:],
+            "external": _external_summary([r for r in everything if r.get("source") == "external"])}
 
 
 def run_scan(store, clients, notify=None, force=False, actions=None) -> dict:
@@ -93,7 +107,7 @@ def run_scan(store, clients, notify=None, force=False, actions=None) -> dict:
         return {"skipped": True}
     budget = RunBudget(int(s["max_tokens_per_scan"]), 30)
     found = [f for f in fetch_findings(clients("securityhub"), 500) if in_scope(f.standards, s["frameworks"])]
-    existing = {i["id"]: i for i in store.query("FINDING")}
+    existing = {i["id"]: i for i in store.query("FINDING") if i.get("source") != "external"}  # external findings have their own scans
     seen, new = set(), []
     for f in found:
         seen.add(f.id)
@@ -159,8 +173,8 @@ def build_guide(store, clients, fid) -> dict:
     return public(item)
 
 
-def resolve(store, clients, fid, mode, actions=None, _item=None) -> dict:
-    """mode: auto | manual | script | pr. Only auto changes AWS, and only through a vetted fixer."""
+def resolve(store, clients, fid, mode, actions=None, _item=None, reason: str = "", days: int = 30) -> dict:
+    """mode: auto | manual | script | pr | accept. Only auto changes AWS, and only through a vetted fixer."""
     item = _item or get_item(store, fid)
     f = to_finding(item)
     if mode == "auto":
@@ -173,6 +187,8 @@ def resolve(store, clients, fid, mode, actions=None, _item=None) -> dict:
     elif mode in ("manual", "script"):
         _event(item, f"marked_done_{mode}", "waiting for re-check")
         item["status"] = "awaiting_check"
+    elif mode == "accept":
+        exposure_findings.accept(item, reason, days, now())
     elif mode == "pr":
         opt = next((o for o in (item.get("guide") or {}).get("options", []) if o["mode"] in ("script", "manual")), None)
         if not opt:
@@ -187,7 +203,7 @@ def resolve(store, clients, fid, mode, actions=None, _item=None) -> dict:
     return public(item)
 
 
-def recheck(store, clients, fid, actions=None) -> dict:
+def recheck(store, clients, fid, actions=None, external_check=None) -> dict:
     item = get_item(store, fid)
     f = to_finding(item)
     ok = None
@@ -195,7 +211,12 @@ def recheck(store, clients, fid, actions=None) -> dict:
         ok = remediators.verify(f, clients)
     except Exception as e:
         _event(item, "check_error", str(e)[:200])
-    if ok is None:  # no direct check: ask Security Hub, and ask AWS Config to re-evaluate
+    if ok is None and item.get("source") == "external":  # re-run the original check, never ask Security Hub about it
+        try:
+            ok = external_check(item) if external_check else None
+        except Exception as e:
+            _event(item, "check_error", str(e)[:200])
+    elif ok is None:  # no direct check: ask Security Hub, and ask AWS Config to re-evaluate
         if actions and f.config_rule:
             try:
                 actions({"action": "reevaluate", "rule": f.config_rule})
@@ -209,7 +230,7 @@ def recheck(store, clients, fid, actions=None) -> dict:
         item["status"] = "resolved"
         _event(item, "verified", "check passed")
     else:
-        item["status"] = "open" if item["status"] != "awaiting_check" else "awaiting_check"
+        item["status"] = item["status"] if item["status"] in ("awaiting_check", "accepted") else "open"
         _event(item, "check_failed", "still failing" if ok is False else "no result yet")
     store.put("FINDING", fid, item)
     return public(item)
