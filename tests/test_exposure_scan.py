@@ -68,13 +68,13 @@ def test_confirmed_third_party_name_is_probed_when_public():
 
 def test_asset_cap_and_oldest_first():
     s = settings(MemoryStore(), max_assets_per_run=2)
-    for a in discover_assets(full(), 1):
+    for a in discover_assets(full(), NOW):
         last = {"cdn.example.com": 1, "d111.cloudfront.net": 2}.get(a.host, 100)
         s.put("ASSET", a.id, {**a.to_dict(), "last_scanned": last})
     r = FakeRunner()
     out = run_daily(s, full(), r, INDEX, FakeBedrock(), NOW, resolve=PUBLIC)
     assert r.fingerprinted == ["cdn.example.com", "d111.cloudfront.net"] and out["scanned"] == 2
-    assert Asset.from_dict(s.get("ASSET", discover_assets(full(), 1)[0].id)).last_seen == NOW
+    assert Asset.from_dict(s.get("ASSET", discover_assets(full(), NOW)[0].id)).last_seen == NOW
 
 
 def test_confirmed_exposure_hit_creates_finding_with_evidence():
@@ -126,7 +126,7 @@ def test_unscanned_asset_findings_are_not_resolved():
     kept = fx.upsert(s, asset=other, key="demo-admin-panel", title="t", severity="HIGH", confidence="confirmed", description="", why="",
                      cve=None, evidence={}, now=1)
     # kept.example.com is not discoverable now, so it is gone and resolves; a still-existing but unscanned asset must not
-    a2 = discover_assets(full(), 1)[0]
+    a2 = discover_assets(full(), NOW)[0]
     s.put("ASSET", a2.id, a2.to_dict())
     other2 = fx.upsert(s, asset=a2, key="demo-admin-panel", title="t", severity="HIGH", confidence="confirmed", description="", why="",
                        cve=None, evidence={}, now=1)
@@ -139,7 +139,7 @@ def test_unscanned_asset_findings_are_not_resolved():
 
 def test_tool_failure_does_not_resolve_findings():
     s = settings(MemoryStore())
-    a = discover_assets(full(), 1)
+    a = discover_assets(full(), NOW)
     cdn = next(x for x in a if x.host == "cdn.example.com")
     s.put("ASSET", cdn.id, cdn.to_dict())
     f = fx.upsert(s, asset=cdn, key="demo-admin-panel", title="t", severity="HIGH", confidence="confirmed", description="", why="",
@@ -176,7 +176,7 @@ def cve_item(s, tid=("CVE-2099-0001",)):
 
 def asset_item(s, host="web.example.com", **kw):
     fp = {"software": [{"product": "nginx", "version": "1.24.0"}], "ports": [443], "tls": {"protocol": None, "expires": None}}
-    a = Asset("a1", "alb", host, None, "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/abc", True, "", fp, 1, 1)
+    a = Asset("a1", "alb", host, None, "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/abc", True, "", fp, NOW, 1)
     s.put("ASSET", "a1", {**a.to_dict(), **kw})
     return a
 
@@ -269,7 +269,7 @@ def test_recheck_possible_reevaluates_version_after_refingerprint():
 
 
 def _cdn(s):
-    a = next(x for x in discover_assets(full(), 1) if x.host == "cdn.example.com")
+    a = next(x for x in discover_assets(full(), NOW) if x.host == "cdn.example.com")
     s.put("ASSET", a.id, a.to_dict())
     return a
 

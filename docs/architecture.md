@@ -64,7 +64,7 @@ SOC 2 and HIPAA are checked with the AWS Foundational Security Best Practices st
 - The api and scan roles cannot change resources; the actions role has narrow write permissions (see `infra/terraform/iam.tf`).
 - Outside-view checks are check-only: templates containing fuzzing, attack payloads, out-of-band callbacks or similar are filtered out, template ids are built by code, requests are rate-capped, and targets are limited to assets found in the account (see [external-scan.md](external-scan.md)).
 - A scanner tool failure is recorded as unknown, never as "nothing found", so a broken run cannot close a real finding.
-- The feeds and scanner roles are read-only toward AWS. The only writer is still the actions Lambda.
+- The feeds and scanner roles are read-only toward AWS and have their own narrow policies: no access to the actions Lambda, and DynamoDB writes limited by key prefix. The only writer is still the actions Lambda.
 - Per-scan token and step budgets cap model use.
 - Evidence is a draft for review, not a certification. Unmanaged-resource detection depends on what AWS Config records.
 - The HTTP API limits a request to 30 seconds, so a slow model response can fail; retrying works.

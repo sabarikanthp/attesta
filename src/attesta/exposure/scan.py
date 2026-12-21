@@ -37,9 +37,11 @@ def _verdict(hit: Hit, cve_id, bedrock, model_id, budget, guardrail) -> Verdict:
 
 
 def _record_hit(store, asset: Asset, hit: Hit, v: Verdict, cve: str | None, now: int, kev: bool = False) -> str | None:
-    if v.verdict == "dismissed":
-        return None
     key = cve or hit.template_id
+    if v.verdict == "dismissed":  # a dismissal may keep a new finding from being raised, but it can never close an existing one
+        fid = fx.external_id(asset.id, key)
+        old = store.get("FINDING", safe_id(fid))
+        return fid if old and old.get("status") in fx.OPEN_STATES else None
     fx.upsert(store, asset=asset, key=key, title=(f"{cve}: {hit.name}" if cve else hit.name) or hit.template_id, severity=hit.severity,
               confidence="confirmed" if v.verdict == "confirmed" else "possible",
               description=f"A check-only template matched at {hit.matched_at}.",
@@ -55,6 +57,8 @@ def _world_open(sg: dict) -> list[tuple[int, int]]:
         if not ([r for r in p.get("IpRanges", []) if r.get("CidrIp") == "0.0.0.0/0"] or
                 [r for r in p.get("Ipv6Ranges", []) if r.get("CidrIpv6") == "::/0"]):
             continue
+        if str(p.get("IpProtocol")) in ("icmp", "icmpv6", "58", "1"):
+            continue
         if p.get("IpProtocol") == "-1":
             out.append((-1, -1))
         elif p.get("FromPort") is not None and p.get("ToPort") is not None:
@@ -64,6 +68,20 @@ def _world_open(sg: dict) -> list[tuple[int, int]]:
     return sorted(set(out))
 
 
+def _keep_open(store, asset_ids: set[str], pick) -> set[str]:
+    """Ids of already-open external findings we could not re-evaluate this run, so reconcile leaves them alone."""
+    return {i["id"] for i in store.query("FINDING") if i.get("source") == "external" and i.get("asset_id") in asset_ids
+            and i.get("status") in fx.OPEN_STATES and pick(i)}
+
+
+def _is_port(i: dict) -> bool:
+    return i.get("security_control") == SG_CONTROL
+
+
+def _is_template(i: dict) -> bool:
+    return not _is_port(i) and not i.get("cve")
+
+
 def _open_port_findings(store, clients, scanned: dict[str, Asset], now: int) -> set[str]:
     """Flag security-group rules open to the whole internet on instances that have a public address."""
     current: set[str] = set()
@@ -71,7 +89,7 @@ def _open_port_findings(store, clients, scanned: dict[str, Asset], now: int) -> 
     try:
         enis = ec2.describe_network_interfaces().get("NetworkInterfaces", [])
     except Exception:
-        return current
+        return _keep_open(store, {a.id for a in scanned.values()}, _is_port)
     for eni in enis:
         ip = (eni.get("Association") or {}).get("PublicIp")
         asset = scanned.get(ip or "")
@@ -81,6 +99,7 @@ def _open_port_findings(store, clients, scanned: dict[str, Asset], now: int) -> 
             try:
                 sgs = ec2.describe_security_groups(GroupIds=[g["GroupId"]]).get("SecurityGroups", [])
             except Exception:
+                current |= _keep_open(store, {asset.id}, _is_port)
                 continue
             for sg in sgs:
                 for lo, hi in _world_open(sg):
@@ -124,12 +143,14 @@ def _refresh_cve_findings(store, scanned: dict[str, Asset], now: int) -> set[str
 
 
 def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, resolve: Callable = default_resolve,
-              guardrail=None, invoke_scanner=None, notify=None) -> dict:
+              guardrail=None, invoke_scanner=None, notify=None, max_seconds: int = 780,
+              clock: Callable[[], float] = time.monotonic) -> dict:
     s = cfg.load(store)
     if not s["external_scan"]:
         return {"skipped": True, "reason": "external scan is off"}
     store.put("TEMPLATES", "index", {"cve": index.cve, "t": now})
-    discovered = discover_assets(clients, now)
+    unreadable: set[str] = set()
+    discovered = discover_assets(clients, now, unreadable)
     known = {d["id"]: d for d in store.query("ASSET")}
     keep = set()
     assets: list[Asset] = []
@@ -140,7 +161,7 @@ def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, r
         assets.append(a)
         keep.add(a.id)
     for aid, d in known.items():
-        if aid not in keep and not d.get("gone"):
+        if aid not in keep and not d.get("gone") and d.get("kind") not in unreadable:  # a failed listing is not a vanished asset
             store.put("ASSET", aid, {**d, "gone": True})
 
     confirmed, skipped, todo = set(s["confirmed_assets"]), [], []
@@ -155,9 +176,13 @@ def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, r
     scanned: dict[str, Asset] = {}
     current: set[str] = set()
     validated = 0
+    start = clock()
     for a in todo:
+        if clock() - start > 0.8 * max_seconds:  # out of time: finish up with what was scanned; the rest waits for the next run
+            skipped.append({"host": a.host, "reason": "ran out of time; checked again next run"})
+            continue
         fp = runner.fingerprint(a.host)
-        ok = not runner.failed
+        ok = not runner.failed and bool((fp or {}).get("ports"))  # no open web port: down, blocked or filtered, so we cannot say it is clean
         hits = runner.check(a.host, index.exposure[:MAX_EXPOSURE_TEMPLATES]) if (ok and index.exposure) else []
         ok = ok and not runner.failed
         if not ok:
@@ -176,6 +201,8 @@ def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, r
             if fid:
                 current.add(fid)
     current |= _open_port_findings(store, clients, scanned, now)
+    if not index.exposure:  # no templates loaded: nothing was checked, so nothing may be called gone
+        current |= _keep_open(store, {a.id for a in scanned.values()}, _is_template)
     fx.expire_accepted(store, now)
     current |= _refresh_cve_findings(store, {a.id: a for a in scanned.values()}, now)
     fx.reconcile(store, {a.id for a in scanned.values()}, current, now)
@@ -186,8 +213,15 @@ def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, r
     return {"assets": len(assets), "scanned": len(scanned), "skipped": skipped, "findings": len(current), "matching": matched}
 
 
+STALE_AFTER = 36 * 3600  # an address released since the last discovery could belong to someone else
+
+
+def _stale(asset: Asset, now: int) -> bool:
+    return now - asset.last_seen > STALE_AFTER
+
+
 def run_matches(store, pairs: list[dict], runner, bedrock, now: int, resolve: Callable = default_resolve, guardrail=None,
-                max_seconds: int = 780, clock: Callable[[], float] = time.monotonic) -> dict:
+                max_seconds: int = 780, clock: Callable[[], float] = time.monotonic, allowed: set[str] | None = None) -> dict:
     s = cfg.load(store)
     confirmed = set(s["confirmed_assets"])
     budget = RunBudget(int(s["max_tokens_per_scan"]), MAX_VALIDATED_HITS * 2)
@@ -200,11 +234,14 @@ def run_matches(store, pairs: list[dict], runner, bedrock, now: int, resolve: Ca
         if not ad or not cd or ad.get("gone"):
             continue
         asset, cve = Asset.from_dict(ad), Cve.from_dict(cd)
+        if _stale(asset, now):
+            skipped.append({"host": asset.host, "reason": "not seen by the last discovery; waiting for the next daily run"})
+            continue
         ok, why = probeable(asset, confirmed, resolve)
         if not ok:
             skipped.append({"host": asset.host, "reason": why})
             continue
-        listed = [t for t in pair.get("templates", []) if isinstance(t, str)]
+        listed = [t for t in pair.get("templates", []) if isinstance(t, str) and (allowed is None or t in allowed)]
         try:
             chosen = plan(asset, cve, listed, bedrock, s["model_id"], budget, guardrail)
         except (BudgetExceeded, ModelOutputError, Exception):
@@ -226,13 +263,16 @@ def recheck_external(store, runner, item: dict, now: int, resolve: Callable = de
         return True
     asset = Asset.from_dict(ad)
     ok, _ = probeable(asset, set(cfg.load(store)["confirmed_assets"]), resolve)
-    if not ok:
+    if not ok or _stale(asset, now):
         return None
     evidence = item.get("evidence") or {}
     cve_id = item.get("cve")
     ids = [evidence["template_id"]] if evidence.get("template_id") else \
         ((store.get("TEMPLATES", "index") or {}).get("cve", {}).get(cve_id or "", []))
     if ids:
+        up = runner.fingerprint(asset.host)  # an unreachable host looks the same as a fixed one unless we ask first
+        if runner.failed or not (up or {}).get("ports"):
+            return None
         hits = runner.check(asset.host, ids[:3])
         return None if runner.failed else not hits
     cd = store.get("CVE", cve_id or "")

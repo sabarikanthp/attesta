@@ -43,6 +43,8 @@ def feeds_handler(event, context=None, deps=None):
         from attesta.exposure.feeds import default_http
         d = {"store": DynamoStore(), "lam": boto3.client("lambda"), "bedrock": service.Clients()("bedrock-runtime"),
              "sns": boto3.client("sns"), "http": default_http}
+    from attesta.exposure import findings as exposure_findings
+    exposure_findings.expire_accepted(d["store"], service.now())  # acceptance ends on time even when the outside view is switched off
     out = matching.run_feeds(d["store"], d["http"], _invoker(d["lam"]), _notifier(d.get("sns"), os.environ.get("TOPIC_ARN")), service.now(),
                              d["bedrock"], guardrail=service._guard(), force=bool((event or {}).get("force")), api_key=os.environ.get("NVD_API_KEY"))
     return json.loads(json.dumps(out))
@@ -66,7 +68,13 @@ def scanner_handler(event, context=None, deps=None):
         out = scan.run_daily(store, d["clients"], runner, index, d["bedrock"], service.now(), guardrail=guard,
                              invoke_scanner=_invoker(d["lam"]), notify=_notifier(d.get("sns"), os.environ.get("TOPIC_ARN")))
     elif mode == "matches":
-        out = scan.run_matches(store, event.get("pairs", []), runner, d["bedrock"], service.now(), guardrail=guard)
+        from attesta.exposure.templates import build_index
+        index = d.get("index") or build_index(templates)
+        allowed = {t for ids in index.cve.values() for t in ids}
+        out = scan.run_matches(store, event.get("pairs", []), runner, d["bedrock"], service.now(), guardrail=guard,
+                               allowed=allowed, **({"clock": d["clock"]} if "clock" in d else {}))
+        if out.get("deferred"):
+            (d.get("requeue") or _invoker(d["lam"]))(out["deferred"])
     elif mode == "recheck":
         item = store.get("FINDING", event.get("finding_key", ""))
         if not item:

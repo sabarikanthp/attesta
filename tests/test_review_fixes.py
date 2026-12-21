@@ -115,3 +115,162 @@ def test_upload_and_injection_tags_are_blocked():
 def test_nuclei_does_not_follow_redirects_or_reach_local_networks():
     cmd = rn.build_nuclei_cmd("a.example.com", ["cve-2024-1"], 5, "/opt/t")
     assert "-dr" in cmd and "-lna" in cmd
+
+
+# ---- scan: never close a finding on missing data -------------------------------------------------
+import re
+from pathlib import Path
+
+import pytest
+
+from attesta import jobs, service
+from attesta.exposure import findings as fx
+from attesta.exposure.recon import discover_assets
+from attesta.exposure.scan import recheck_external, run_daily, run_matches
+from attesta.exposure.templates import TemplateIndex
+from attesta.validate_ids import safe_id
+from helpers import FakeBedrock
+from test_exposure_recon import Fake, clients, full
+from test_exposure_scan import INDEX, FakeRunner, PUBLIC, ext, hit, settings, sg_clients, verdict
+
+NOW2 = 1_000_000
+
+
+def cdn_with_finding(s, key="demo-admin-panel"):
+    cdn = next(x for x in discover_assets(full(), NOW2) if x.host == "cdn.example.com")
+    s.put("ASSET", cdn.id, cdn.to_dict())
+    return cdn, fx.upsert(s, asset=cdn, key=key, title="t", severity="HIGH", confidence="confirmed", description="", why="",
+                          cve=None, evidence={"template_id": key}, now=1)
+
+
+def status(s, f):
+    return s.get("FINDING", safe_id(f["id"]))["status"]
+
+
+DEAD = {"software": [], "ports": [], "tls": {"protocol": None, "expires": None}}
+
+
+def test_host_that_answers_on_no_port_is_not_read_as_clean():
+    s = settings(MemoryStore())
+    _, f = cdn_with_finding(s)
+    out = run_daily(s, full(), FakeRunner(fingerprints={"cdn.example.com": DEAD}), INDEX, FakeBedrock(), NOW2, resolve=PUBLIC)
+    assert status(s, f) == "open" and any(x["host"] == "cdn.example.com" for x in out["skipped"])
+
+
+def test_recheck_of_unreachable_host_is_unknown():
+    s = settings(MemoryStore())
+    _, f = cdn_with_finding(s)
+    item = s.get("FINDING", safe_id(f["id"]))
+    assert recheck_external(s, FakeRunner(fingerprints={"cdn.example.com": DEAD}), item, NOW2, resolve=PUBLIC) is None
+    assert recheck_external(s, FakeRunner(), item, NOW2, resolve=PUBLIC) is True
+
+
+def test_failed_discovery_listing_does_not_mark_assets_gone():
+    s = settings(MemoryStore())
+    cdn, f = cdn_with_finding(s)
+    broken = lambda name: Fake(list_distributions=RuntimeError("Throttling")) if name == "cloudfront" else full()(name)  # noqa: E731
+    run_daily(s, broken, FakeRunner(), INDEX, FakeBedrock(), NOW2, resolve=PUBLIC)
+    assert not s.get("ASSET", cdn.id).get("gone") and status(s, f) == "open"
+
+
+def test_failed_security_group_lookup_keeps_open_port_findings():
+    s = settings(MemoryStore())
+    run_daily(s, sg_clients(), FakeRunner(), TemplateIndex(), FakeBedrock(), NOW2, resolve=PUBLIC)
+    before = {f["id"] for f in ext(s) if f.get("security_control")}
+    assert before
+    base = sg_clients()
+    flaky = lambda name: Fake(describe_network_interfaces=base("ec2").describe_network_interfaces(), describe_security_groups=RuntimeError("x"),  # noqa: E731
+                              describe_addresses={"Addresses": []}) if name == "ec2" else base(name)
+    run_daily(s, flaky, FakeRunner(), TemplateIndex(), FakeBedrock(), NOW2 + 10, resolve=PUBLIC)
+    assert {f["id"] for f in ext(s) if f.get("security_control") and f["status"] != "resolved"} == before
+
+
+def test_empty_template_index_does_not_resolve_exposure_findings():
+    s = settings(MemoryStore())
+    _, f = cdn_with_finding(s)
+    run_daily(s, full(), FakeRunner(), TemplateIndex(), FakeBedrock(), NOW2, resolve=PUBLIC)
+    assert status(s, f) == "open"
+
+
+def test_a_dismissing_validator_cannot_close_an_existing_finding():
+    s = settings(MemoryStore())
+    _, f = cdn_with_finding(s)
+    run_daily(s, full(), FakeRunner(hits={"cdn.example.com": [hit()]}), INDEX, FakeBedrock(verdict("dismissed")), NOW2, resolve=PUBLIC)
+    assert status(s, f) == "open"
+
+
+def test_daily_scan_stops_at_its_deadline_but_still_finishes_up():
+    s = settings(MemoryStore(), max_assets_per_run=10)
+    t = iter(range(0, 10_000, 500))
+    out = run_daily(s, full(), FakeRunner(), INDEX, FakeBedrock(), NOW2, resolve=PUBLIC, max_seconds=900, clock=lambda: next(t))
+    assert 0 < out["scanned"] < out["assets"]
+    assert s.query("XSCAN")  # the closing steps still ran
+
+
+def test_stale_asset_is_not_probed_outside_the_daily_run():
+    s = settings(MemoryStore())
+    cdn = next(x for x in discover_assets(full(), 1) if x.host == "cdn.example.com")
+    s.put("ASSET", cdn.id, {**cdn.to_dict(), "last_seen": NOW2 - 3 * 86400})
+    s.put("CVE", "CVE-2099-0001", Cve("CVE-2099-0001", "", True, None, 9.0, (), 0).to_dict())
+    r = FakeRunner()
+    out = run_matches(s, [{"asset_id": cdn.id, "cve": "CVE-2099-0001", "templates": ["CVE-2099-0001"]}], r, FakeBedrock(), NOW2, resolve=PUBLIC)
+    assert r.checked == [] and out["skipped"]
+    assert recheck_external(s, r, {"asset_id": cdn.id, "evidence": {"template_id": "x"}}, NOW2, resolve=PUBLIC) is None
+
+
+def test_match_ids_must_be_in_the_local_template_index():
+    s = settings(MemoryStore())
+    cdn = next(x for x in discover_assets(full(), NOW2) if x.host == "cdn.example.com")
+    s.put("ASSET", cdn.id, cdn.to_dict())
+    s.put("CVE", "CVE-2099-0001", Cve("CVE-2099-0001", "", True, None, 9.0, (), 0).to_dict())
+    r = FakeRunner()
+    run_matches(s, [{"asset_id": cdn.id, "cve": "CVE-2099-0001", "templates": ["not-in-index"]}], r, FakeBedrock(), NOW2, resolve=PUBLIC,
+                allowed={"CVE-2099-0001"})
+    assert r.checked == []
+
+
+def test_deferred_match_pairs_are_requeued():
+    sent = []
+    s = settings(MemoryStore())
+    store_pairs = [{"asset_id": "a", "cve": "CVE-2099-0001", "templates": []}] * 3
+    t = iter([0, 10_000, 10_000, 10_000, 10_000])
+    d = {"store": s, "runner_factory": lambda rate: FakeRunner(), "bedrock": FakeBedrock(), "lam": object(),
+         "requeue": lambda pairs: sent.append(pairs), "clock": lambda: next(t)}
+    jobs.scanner_handler({"mode": "matches", "pairs": store_pairs}, deps=d)
+    assert sent and len(sent[0]) == 3
+
+
+# ---- accepted risk -------------------------------------------------------------------------------
+def test_accept_is_refused_for_compliance_findings():
+    s = MemoryStore()
+    s.put("FINDING", "sh1", {"id": "sh1", "source": "securityhub", "status": "open", "title": "t", "severity": "HIGH", "resource_arn": "r", "resource_type": "AwsS3Bucket",
+                             "events": []})
+    with pytest.raises(ValueError):
+        service.resolve(s, None, "sh1", "accept", reason="because", days=7)
+
+
+def test_acceptance_expires_even_when_the_outside_view_is_off():
+    s = MemoryStore()
+    s.put("FINDING", safe_id("x1"), {"id": "x1", "source": "external", "status": "accepted", "accepted": {"reason": "r", "until": 5}, "events": []})
+    d = {"store": s, "lam": None, "bedrock": object(), "sns": None, "http": object()}
+    jobs.feeds_handler({}, deps=d)
+    assert s.get("FINDING", safe_id("x1"))["status"] == "open"
+
+
+# ---- scope ---------------------------------------------------------------------------------------
+def test_name_with_one_record_set_outside_the_account_is_not_in_scope():
+    from test_exposure_recon import ALB
+    r53 = Fake(list_hosted_zones={"HostedZones": [{"Id": "/hostedzone/Z1", "Name": "example.com.", "Config": {"PrivateZone": False}}]},
+               list_resource_record_sets={"ResourceRecordSets": [
+                   {"Name": "split.example.com.", "Type": "A", "SetIdentifier": "a", "AliasTarget": {"DNSName": ALB + "."}},
+                   {"Name": "split.example.com.", "Type": "A", "SetIdentifier": "b", "ResourceRecords": [{"Value": "1.1.1.1"}]}]})
+    base = full()
+    c = lambda name: r53 if name == "route53" else base(name)  # noqa: E731
+    (a,) = [x for x in discover_assets(c, 1) if x.host == "split.example.com"]
+    assert a.in_scope is False
+
+
+def test_open_port_findings_for_icmp_and_per_protocol_rules_are_distinct():
+    from attesta.exposure.scan import _world_open
+    sg = {"IpPermissions": [{"IpProtocol": "icmp", "FromPort": -1, "ToPort": -1, "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}]}
+    assert (-1, -1) not in _world_open(sg)

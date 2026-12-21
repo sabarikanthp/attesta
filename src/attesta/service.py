@@ -188,6 +188,8 @@ def resolve(store, clients, fid, mode, actions=None, _item=None, reason: str = "
         _event(item, f"marked_done_{mode}", "waiting for re-check")
         item["status"] = "awaiting_check"
     elif mode == "accept":
+        if item.get("source") != "external":
+            raise ValueError("only outside-view findings can be accepted; compliance findings come from Security Hub")
         exposure_findings.accept(item, reason, days, now())
     elif mode == "pr":
         opt = next((o for o in (item.get("guide") or {}).get("options", []) if o["mode"] in ("script", "manual")), None)

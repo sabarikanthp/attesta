@@ -18,7 +18,7 @@ def test_reader_policy_has_no_resource_changing_actions():
 
 
 def test_read_only_roles_use_reader_policy_only():
-    assert IAM.count("data.aws_iam_policy_document.reader.json") == 4  # api, scan, feeds, scanner
+    assert IAM.count("data.aws_iam_policy_document.reader.json") == 2  # api and scan; feeds and scanner have their own, narrower policies
 
 
 def test_write_actions_live_only_in_actions_policy():
@@ -40,8 +40,22 @@ MAIN = (TF / "main.tf").read_text()
 VARS = (TF / "variables.tf").read_text()
 
 
+def test_feeds_and_scanner_cannot_reach_the_actions_function_or_settings_writers():
+    for name in ("feeds", "scanner"):
+        text = block(name)
+        assert 'fn_arn["actions"]' not in text and "sns:Subscribe" not in text and "securityhub:" not in text, name
+        assert "data.aws_iam_policy_document.%s.json" % name in IAM
+    assert 'fn_arn["scanner"]' in block("feeds") and "route53:" not in block("feeds")  # feeds queues the scanner, never discovers
+
+
+def test_discovery_reads_are_scanner_only_and_apigateway_is_narrowed():
+    assert "route53:ListHostedZones" not in block("reader") and "apigateway:GET" not in block("reader")
+    text = block("scanner")
+    assert re.search(r'"apigateway:GET"\s*\]\s*\n\s*resources\s*=\s*\[[^\]]*/apis[^\]]*/domainnames', text, re.S)
+
+
 def test_reader_policy_gains_only_read_actions_for_discovery():
-    text = block("reader")
+    text = block("scanner")
     for needed in ("route53:ListHostedZones", "route53:ListResourceRecordSets", "cloudfront:ListDistributions",
                    "elasticloadbalancing:DescribeLoadBalancers", "ec2:DescribeAddresses", "ec2:DescribeNetworkInterfaces",
                    "apigateway:GET", "rds:DescribeDBInstances", "s3:GetBucketWebsite", "s3:ListAllMyBuckets"):

@@ -11,10 +11,13 @@ MAX_BUCKETS = 200
 OUTSIDE = "points outside this account"
 
 
-def _safe(fn, *a, **kw):
+def _safe(fn, *a, fail=None, kind=None, **kw):
+    """Call an AWS API; None on any error. When a `fail` set is given, the kind of asset the call lists is recorded as unreadable."""
     try:
         return fn(*a, **kw)
     except Exception:
+        if fail is not None and kind:
+            fail.add(kind)
         return None
 
 
@@ -27,57 +30,57 @@ def _asset(kind, host, arn, now, in_scope=True, reason="", ip=None) -> Asset:
     return Asset(asset_id(host), kind, host, ip, arn, in_scope, reason, None, now, 0)
 
 
-def _owned_resources(c, now) -> list[Asset]:
+def _owned_resources(c, now, fail=None) -> list[Asset]:
     out: list[Asset] = []
-    d = _safe(c("cloudfront").list_distributions) or {}
+    d = _safe(c("cloudfront").list_distributions, fail=fail, kind="cloudfront") or {}
     for dist in (d.get("DistributionList") or {}).get("Items") or []:
         out.append(_asset("cloudfront", _norm(dist["DomainName"]), dist.get("ARN"), now))
         for alias in (dist.get("Aliases") or {}).get("Items") or []:
             out.append(_asset("cloudfront", _norm(alias), dist.get("ARN"), now))
-    d = _safe(c("elbv2").describe_load_balancers) or {}
+    d = _safe(c("elbv2").describe_load_balancers, fail=fail, kind="alb") or {}
     for lb in d.get("LoadBalancers") or []:
         if lb.get("Scheme") == "internet-facing":
             out.append(_asset("alb", _norm(lb["DNSName"]), lb.get("LoadBalancerArn"), now))
     api = c("apigatewayv2")
-    for a in (_safe(api.get_apis) or {}).get("Items") or []:
+    for a in (_safe(api.get_apis, fail=fail, kind="apigw") or {}).get("Items") or []:
         host = _norm(str(a.get("ApiEndpoint", "")).split("://")[-1].split("/")[0])
         if host:
             out.append(_asset("apigw", host, None, now))
-    for dn in (_safe(api.get_domain_names) or {}).get("Items") or []:
+    for dn in (_safe(api.get_domain_names, fail=fail, kind="apigw") or {}).get("Items") or []:
         out.append(_asset("apigw", _norm(dn["DomainName"]), None, now))
     ec2 = c("ec2")
-    for a in (_safe(ec2.describe_addresses) or {}).get("Addresses") or []:
+    for a in (_safe(ec2.describe_addresses, fail=fail, kind="eip") or {}).get("Addresses") or []:
         if a.get("PublicIp"):
             alloc = a.get("AllocationId")
             out.append(_asset("eip", a["PublicIp"], f"arn:aws:ec2:::eip-allocation/{alloc}" if alloc else None, now, ip=a["PublicIp"]))
-    for n in (_safe(ec2.describe_network_interfaces) or {}).get("NetworkInterfaces") or []:
+    for n in (_safe(ec2.describe_network_interfaces, fail=fail, kind="eip") or {}).get("NetworkInterfaces") or []:
         ip = (n.get("Association") or {}).get("PublicIp")
         if ip and not n.get("RequesterManaged"):
             out.append(_asset("eip", ip, f"arn:aws:ec2:::network-interface/{n.get('NetworkInterfaceId')}", now, ip=ip))
     s3 = c("s3")
-    for b in ((_safe(s3.list_buckets) or {}).get("Buckets") or [])[:MAX_BUCKETS]:
+    for b in ((_safe(s3.list_buckets, fail=fail, kind="s3site") or {}).get("Buckets") or [])[:MAX_BUCKETS]:
         name = b["Name"]
         if _safe(s3.get_bucket_website, Bucket=name) is None:
             continue
         region = ((_safe(s3.get_bucket_location, Bucket=name) or {}).get("LocationConstraint")) or "us-east-1"
         out.append(_asset("s3site", f"{name}.s3-website-{region}.amazonaws.com", f"arn:aws:s3:::{name}", now))
-    for db in (_safe(c("rds").describe_db_instances) or {}).get("DBInstances") or []:
+    for db in (_safe(c("rds").describe_db_instances, fail=fail, kind="rds") or {}).get("DBInstances") or []:
         host = (db.get("Endpoint") or {}).get("Address")
         if host and db.get("PubliclyAccessible"):
             out.append(_asset("rds", _norm(host), db.get("DBInstanceArn"), now))
     return out
 
 
-def _dns_assets(c, owned: dict[str, Asset], now) -> list[Asset]:
+def _dns_assets(c, owned: dict[str, Asset], now, fail=None) -> list[Asset]:
     r53 = c("route53")
-    zones = (_safe(r53.list_hosted_zones) or {}).get("HostedZones") or []
+    zones = (_safe(r53.list_hosted_zones, fail=fail, kind="route53") or {}).get("HostedZones") or []
     out: list[Asset] = []
     for z in zones:
         if (z.get("Config") or {}).get("PrivateZone"):
             continue
         kw = {"HostedZoneId": z["Id"]}
         while True:
-            page = _safe(r53.list_resource_record_sets, **kw)
+            page = _safe(r53.list_resource_record_sets, fail=fail, kind="route53", **kw)
             if not page:
                 break
             for rec in page.get("ResourceRecordSets") or []:
@@ -97,13 +100,17 @@ def _dns_assets(c, owned: dict[str, Asset], now) -> list[Asset]:
     return out
 
 
-def discover_assets(clients, now: int) -> list[Asset]:
-    resources = _owned_resources(clients, now)
+def discover_assets(clients, now: int, failed: set | None = None) -> list[Asset]:
+    """`failed`, when given, is filled with the asset kinds whose listing call failed (so callers do not read "missing" as "gone")."""
+    resources = _owned_resources(clients, now, failed)
     owned = {a.host.lower(): a for a in resources}
-    dns = _dns_assets(clients, owned, now)
     merged: dict[str, Asset] = {}
-    for a in resources + dns:  # an account resource wins over a DNS entry for the same name
+    for a in resources:
+        merged.setdefault(a.id, a)
+    for a in _dns_assets(clients, owned, now, failed):
         prev = merged.get(a.id)
-        if prev is None or (a.in_scope and not prev.in_scope):
+        if prev is None:
+            merged[a.id] = a
+        elif prev.kind == "route53" and not a.in_scope:  # one record set outside the account taints the whole name
             merged[a.id] = a
     return list(merged.values())

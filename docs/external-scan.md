@@ -19,7 +19,8 @@ Before any request leaves the scanner, the target must pass `probeable()` in `sr
 - No exploitation, no fuzzing, no brute-forcing, no credential guessing, no denial of service.
 - No templates with attack payloads or out-of-band callbacks. Templates are filtered by `safe_template()`, and template ids are built by code, never by a model.
 - No request rate above the configured cap (default 5 per second, maximum 20).
-- No changes to the asset. The scanner role is read-only.
+- No request bodies and no method other than GET, HEAD or OPTIONS in any template. Redirects are not followed and local-network addresses are refused by the scanner itself.
+- No changes to the asset. The scanner and feeds roles are read-only toward AWS, cannot call the function that applies fixes, and can write only the outside-view record types.
 
 Review the provider's current policy on security testing before running it against your account: <https://aws.amazon.com/security/penetration-testing/>. The policy has changed over time and differs by service, so this page does not restate it.
 
@@ -41,7 +42,7 @@ The feeds Lambda syncs them hourly (or at the chosen interval), keeps serious or
 | Confirmed | A check-only template matched and the validator agreed |
 | Possible | A version suggests exposure but no check could confirm it |
 | No match | The check ran and found nothing |
-| Unknown | A tool failed or timed out. Unknown never closes an existing finding. |
+| Unknown | A tool failed or timed out, the host answered on no port, or a listing call was denied. Unknown never closes an existing finding. |
 
 Findings appear in Issues with source "external" and show their evidence. They use the same flow as other issues: fix, accept risk (with a reason and an expiry, after which the issue reopens), or re-check. The one automatic fix is closing an exposed security-group port, limited to the exact range found.
 
@@ -68,4 +69,7 @@ Switch it off in Settings, or leave `scanner_image_uri` empty so the scanner is 
 - Version matching depends on what a service reveals about itself; hidden or altered banners lead to "possible" or no result.
 - A template-less CVE can only ever be "possible".
 - The feeds depend on third-party services being reachable. A failed sync is shown and retried.
+- A DNS name in one of your hosted zones counts as yours when its records lead to your resources. If a zone is stale (the domain was delegated elsewhere), the name could still resolve to someone else; remove stale zones.
+- Re-check of an outside-view finding waits for the scanner, and can time out on a slow host. Try again, or wait for the next daily run.
+- Assets not seen by the last daily discovery (more than 36 hours) are not probed by match-triggered checks.
 - Assets behind private networks are not seen from outside and are out of scope.
