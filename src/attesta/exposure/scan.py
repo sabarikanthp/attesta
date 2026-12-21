@@ -179,6 +179,9 @@ def run_daily(store, clients, runner, index: TemplateIndex, bedrock, now: int, r
     fx.expire_accepted(store, now)
     current |= _refresh_cve_findings(store, {a.id: a for a in scanned.values()}, now)
     fx.reconcile(store, {a.id for a in scanned.values()}, current, now)
+    live = [i for i in store.query("FINDING") if i.get("source") == "external" and i.get("status") not in ("resolved", "accepted")]
+    store.put("XSCAN", f"{now:012d}", {"t": now, "open": len(live), "confirmed": sum(1 for i in live if i.get("confidence") == "confirmed"),
+                                       "possible": sum(1 for i in live if i.get("confidence") == "possible")})
     matched = match_recent(store, bedrock, invoke_scanner or (lambda pairs: None), notify, now, guardrail) if scanned else {}
     return {"assets": len(assets), "scanned": len(scanned), "skipped": skipped, "findings": len(current), "matching": matched}
 

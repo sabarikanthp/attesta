@@ -298,3 +298,11 @@ def test_daily_scan_resolves_possible_cve_finding_when_version_leaves_the_range(
     run_daily(s, full(), fixed, INDEX, FakeBedrock(), NOW + 86400, resolve=PUBLIC)
     done = s.get("FINDING", safe_id(f["id"]))
     assert done["status"] == "resolved" and "affected range" in done["history"][-1]["detail"]
+
+
+def test_daily_records_external_history_snapshot():
+    s = settings(MemoryStore())
+    run_daily(s, full(), FakeRunner(hits={"d111.cloudfront.net": [hit()], "cdn.example.com": [hit()]}), INDEX,
+              FakeBedrock(verdict("confirmed"), verdict("confirmed")), NOW, resolve=PUBLIC)
+    (snap,) = s.query("XSCAN")
+    assert snap["t"] == NOW and snap["open"] == len(ext(s)) >= 1 and snap["confirmed"] == snap["open"] and snap["possible"] == 0
