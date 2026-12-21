@@ -1,0 +1,11 @@
+id: demo-admin-panel
+
+info:
+  name: Demo admin panel exposed
+  severity: medium
+  tags: exposure,panel
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/admin"
