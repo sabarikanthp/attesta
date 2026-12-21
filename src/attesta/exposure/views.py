@@ -36,7 +36,7 @@ def assets(store) -> list[dict]:
     confirmed = {c.lower() for c in cfg.load(store)["confirmed_assets"]}
     open_by_asset: dict[str, int] = {}
     for f in _external(store):
-        if f.get("status") not in ("resolved",):
+        if f.get("status") not in ("resolved", "accepted"):
             open_by_asset[f.get("asset_id", "")] = open_by_asset.get(f.get("asset_id", ""), 0) + 1
     out = []
     for d in store.query("ASSET"):

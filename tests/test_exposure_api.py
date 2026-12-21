@@ -55,6 +55,8 @@ def test_exposure_route_shape():
 def test_assets_route_lists_scope_reason_and_finding_counts_without_gone_assets():
     s = MemoryStore(); cfg.save(s, {"confirmed_assets": ["docs.example.com"]})
     ok, _ = seed(s); finding(s, ok, "x")
+    accepted, _ = finding(s, ok, "y")
+    s.put("FINDING", safe_id(accepted["id"]), fx.accept(accepted, "known", 7, NOW))  # accepted risk is not an open issue
     rows = {r["host"]: r for r in api.route("GET", "/api/assets", {}, {}, deps(s))["assets"]}
     assert set(rows) == {"web.example.com", "docs.example.com"}
     assert rows["web.example.com"]["findings"] == 1 and rows["docs.example.com"]["reason"] == "points outside this account"
