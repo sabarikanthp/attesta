@@ -19,7 +19,7 @@ def normalize_severity(s: str) -> str:
     return _SEVERITY.get(str(s).lower(), "MEDIUM")
 
 
-def _event(item: dict, name: str, detail: str, now: int) -> None:
+def event(item: dict, name: str, detail: str, now: int) -> None:
     item.setdefault("history", []).append({"t": now, "event": name, "detail": detail})
 
 
@@ -34,14 +34,14 @@ def upsert(store, *, asset: Asset, key: str, title: str, severity: str, confiden
     if item is None:
         item = {"id": fid, "control_ids": [], "standards": [], "config_rule": "", "status": "open", "first_seen": now,
                 "frameworks": [], "history": [], "source": "external", "confidence": confidence, **fresh}
-        _event(item, "detected", "possible match, could not confirm" if confidence == "possible" else "confirmed by a check", now)
+        event(item, "detected", "possible match, could not confirm" if confidence == "possible" else "confirmed by a check", now)
     else:
         if item["status"] == "resolved":
             item["status"] = "open"
-            _event(item, "reappeared", "detected again", now)
+            event(item, "reappeared", "detected again", now)
         if item.get("confidence") == "possible" and confidence == "confirmed":
             item["confidence"] = "confirmed"
-            _event(item, "confirmed", "a check now confirms it", now)
+            event(item, "confirmed", "a check now confirms it", now)
         elif confidence == "possible":
             fresh.pop("evidence"), fresh.pop("why")  # never overwrite confirmed evidence with a weaker result
         item.update(fresh)
@@ -69,7 +69,7 @@ def reconcile(store, scanned_asset_ids: set[str], current_ids: set[str], now: in
             continue
         item["status"] = "resolved"
         item.pop("accepted", None)
-        _event(item, "resolved", why, now)
+        event(item, "resolved", why, now)
         store.put("FINDING", safe_id(item["id"]), item)
         resolved.append(item["id"])
     return resolved
@@ -83,7 +83,7 @@ def accept(item: dict, reason: str, days: int, now: int) -> dict:
         raise ValueError("choose between 1 and 365 days")
     item["status"] = "accepted"
     item["accepted"] = {"reason": reason[:500], "until": now + days * DAY}
-    _event(item, "risk_accepted", f"{reason[:200]} (until day {days})", now)
+    event(item, "risk_accepted", f"{reason[:200]} (until day {days})", now)
     return item
 
 
@@ -93,7 +93,7 @@ def expire_accepted(store, now: int) -> list[str]:
         if item.get("status") == "accepted" and (item.get("accepted") or {}).get("until", 0) <= now:
             item["status"] = "open"
             item.pop("accepted", None)
-            _event(item, "acceptance_expired", "the accepted-risk period ended", now)
+            event(item, "acceptance_expired", "the accepted-risk period ended", now)
             store.put("FINDING", safe_id(item["id"]), item)
             reopened.append(item["id"])
     return reopened

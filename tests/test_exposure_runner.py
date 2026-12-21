@@ -80,3 +80,21 @@ def test_garbage_output_gives_empty_result():
 def test_missing_binary_gives_empty_result():
     r = ToolRunner(run=fake_run(raises=FileNotFoundError("nuclei")))
     assert r.check("web.example.com", ["x"]) == [] and r.fingerprint("web.example.com")["software"] == []
+
+
+def test_failed_flag_distinguishes_no_result_from_nothing_found():
+    r = ToolRunner(run=fake_run("", returncode=0))
+    r.check("web.example.com", ["x"])
+    assert r.failed is False
+    r2 = ToolRunner(run=fake_run(raises=FileNotFoundError("nuclei")))
+    r2.check("web.example.com", ["x"])
+    assert r2.failed is True
+    r3 = ToolRunner(run=fake_run(raises=subprocess.TimeoutExpired(["nuclei"], 1)))
+    r3.fingerprint("web.example.com")
+    assert r3.failed is True
+    r3.run = fake_run("")  # the flag describes the most recent call only
+    r3.check("web.example.com", ["x"])
+    assert r3.failed is False
+    r4 = ToolRunner(run=fake_run("boom", returncode=2))
+    r4.check("web.example.com", ["x"])
+    assert r4.failed is True

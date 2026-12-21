@@ -63,15 +63,20 @@ def _expiry(s) -> int | None:
 class ToolRunner:
     def __init__(self, run=subprocess.run, rate: int = 5, per_asset_timeout: int = 120, templates_dir: str = "/tmp/templates"):
         self.run, self.rate, self.timeout, self.templates_dir = run, rate, per_asset_timeout, templates_dir
+        self.failed = False  # True when the latest call produced no usable result (tool missing, timed out, or errored)
 
     def _exec(self, cmd: list[str]) -> str:
+        self.failed = False
         try:
             r = self.run(cmd, capture_output=True, text=True, timeout=self.timeout, shell=False, check=False)
+            self.failed = r.returncode != 0
             return r.stdout or ""
         except subprocess.TimeoutExpired as e:
+            self.failed = True
             out = e.stdout if e.stdout is not None else e.output
             return out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
         except OSError:  # binary missing or not executable: no result, not a crash
+            self.failed = True
             return ""
 
     def check(self, host: str, template_ids: list[str]) -> list[Hit]:

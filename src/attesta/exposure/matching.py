@@ -65,7 +65,7 @@ def _severity(cve: Cve) -> str:
     return "MEDIUM"
 
 
-def _version_state(cve: Cve, a: Asset, product: str) -> tuple[bool | None, str | None]:
+def version_state(cve: Cve, a: Asset, product: str) -> tuple[bool | None, str | None]:
     """(True | None, version). False means the version is outside every affected range."""
     want = normalize_product(product)
     entries = [s for s in _software(a) if normalize_product(s.get("product", "")) == want]
@@ -118,7 +118,7 @@ def _match(store, cves: list[Cve], settings, bedrock, invoke_scanner, notify, no
             store.put("MATCH", f"{cve.id}/{a.id}", {"t": now, "fp": _fp_key(a)})
         for m in found:
             a = assets[m.asset_id]
-            state, version = _version_state(cve, a, m.product)
+            state, version = version_state(cve, a, m.product)
             if state is False:
                 continue
             matches += 1
