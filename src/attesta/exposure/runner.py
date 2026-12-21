@@ -26,7 +26,7 @@ def build_nuclei_cmd(host: str, template_ids: list[str], rate: int, templates_di
     if not ids or any(not _ID_OK.fullmatch(i) for i in ids):
         raise ValueError("template ids must be a non-empty list of plain identifiers")
     return ["nuclei", "-u", _check_host(host), "-t", templates_dir, "-id", ",".join(ids), "-rl", str(int(rate)), "-c", "5",
-            "-timeout", "10", "-jsonl", "-silent", "-no-interactsh", "-duc", "-H", f"User-Agent: {USER_AGENT}"]
+            "-timeout", "10", "-jsonl", "-silent", "-no-interactsh", "-duc", "-dr", "-lna", "-H", f"User-Agent: {USER_AGENT}"]
 
 
 def build_httpx_cmd(host: str, rate: int) -> list[str]:

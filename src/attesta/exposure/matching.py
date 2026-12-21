@@ -71,7 +71,7 @@ def version_state(cve: Cve, a: Asset, product: str) -> tuple[bool | None, str | 
     entries = [s for s in _software(a) if normalize_product(s.get("product", "")) == want]
     version = next((s.get("version") for s in entries if s.get("version")), None)
     ranges = [af for af in cve.affected if normalize_product(af.product) == want]
-    if not ranges:
+    if not ranges or not entries:  # nothing reported for this product this time: that is "unknown", not "safe"
         return None, version
     results = [is_affected(s.get("version"), af) for s in entries for af in ranges]
     if any(r is True for r in results):

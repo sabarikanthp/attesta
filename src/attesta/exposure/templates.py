@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-BLOCKED_TAGS = {"dos", "fuzz", "intrusive", "brute-force", "bruteforce"}
+BLOCKED_TAGS = {"dos", "fuzz", "intrusive", "brute-force", "bruteforce", "fileupload", "sqli", "injection", "default-login", "oast", "rfi"}
 ALLOWED_PROTOCOLS = {"http", "dns", "ssl", "tcp"}
 EXPOSURE_TAGS = {"exposure", "panel", "config"}
 EXPOSURE_SEVERITIES = {"info", "low", "medium", "high"}
@@ -19,6 +19,11 @@ _ID_OK = re.compile(r"^[A-Za-z0-9._-]+$")
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
 _TOPKEY = re.compile(r"^([A-Za-z_-]+)\s*:", re.M)
 _UNSAFE_BODY = re.compile(r"^\s+(fuzzing|attack|payloads)\s*:", re.M)
+# Check-only means plain reads: no request body, and no method other than GET, HEAD or OPTIONS, in structured or raw form.
+_WRITE_REQUEST = re.compile(r"""(?imx)
+    ^\s*-?\s*method\s*:\s*["']?(?!(?:GET|HEAD|OPTIONS)\b)\S
+  | ^\s*-?\s*body\s*:
+  | ^\s*-?\s*(?:POST|PUT|DELETE|PATCH|TRACE|CONNECT)\s+\S+\s+HTTP/""")
 
 
 def _tags(v) -> set[str]:
@@ -27,14 +32,28 @@ def _tags(v) -> set[str]:
     return {str(t).strip().lower() for t in (v or []) if str(t).strip()}
 
 
+def _block(rest: str) -> str:
+    """The indented "- item" lines that follow a bare key."""
+    lines = []
+    for line in rest.split("\n")[1:]:
+        if re.match(r"^\s+-\s*\S", line):
+            lines.append(line)
+        else:
+            break
+    return "\n".join(lines)
+
+
 def parse_template(text: str) -> dict | None:
     """Read just the few keys the filter needs. Returns None when the text is not a template."""
     m = re.search(r"^id:\s*(\S+)\s*$", text, re.M)
     if not m or not re.search(r"^info\s*:", text, re.M):
         return None
-    tags = re.search(r"^\s+tags:\s*(.+)$", text, re.M)
+    tags = re.search(r"^\s+tags:[ \t]*(.*)$", text, re.M)
+    listed = ""
+    if tags and not tags.group(1).strip():  # block style: "tags:" then "- name" lines
+        listed = ",".join(re.findall(r"^\s+-\s*(\S+)\s*$", _block(text[tags.end():]), re.M))
     sev = re.search(r"^\s+severity:\s*(\w+)", text, re.M)
-    meta: dict = {"id": m.group(1).strip("\"'"), "info": {"tags": sorted(_tags(tags.group(1) if tags else "")),
+    meta: dict = {"id": m.group(1).strip("\"'"), "info": {"tags": sorted(_tags((tags.group(1) if tags else "") or listed)),
                                                           "severity": sev.group(1).lower() if sev else ""}, "_text": text}
     for key in _TOPKEY.findall(text):
         if key in _PROTOCOL_KEYS:
@@ -51,7 +70,7 @@ def safe_template(meta: dict | None) -> bool:
     if not protocols or not protocols <= ALLOWED_PROTOCOLS:
         return False
     text = str(meta.get("_text", ""))
-    return "interactsh" not in text.lower() and not _UNSAFE_BODY.search(text)
+    return "interactsh" not in text.lower() and not _UNSAFE_BODY.search(text) and not _WRITE_REQUEST.search(text)
 
 
 @dataclass

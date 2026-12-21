@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 import json
 import urllib.parse
 import urllib.request
@@ -78,6 +79,10 @@ def _affected(configs) -> tuple[Affected, ...]:
                     continue
                 start = m.get("versionStartIncluding") or m.get("versionStartExcluding")
                 end = m.get("versionEndIncluding") or m.get("versionEndExcluding")
+                exact = parts[5] if len(parts) > 5 and parts[5] not in ("*", "-", "") else None
+                if exact and not (start or end):
+                    out.append(Affected(parts[4], parts[3] or None, exact, True, exact, True))
+                    continue
                 out.append(Affected(parts[4], parts[3] or None, start, bool(m.get("versionStartIncluding")),
                                     end, bool(m.get("versionEndIncluding"))))
     return tuple(out)
@@ -126,12 +131,15 @@ def _iso(t: int) -> str:
 
 
 def _fetch_nvd(store, http, now, api_key):
-    cursor = (store.get("FEED", "nvd") or {}).get("cursor")
-    start = max(int(cursor or now - 86400), now - MAX_WINDOW_DAYS * 86400)
+    """Returns (cves, resume). resume is None when the window was read to the end; otherwise it says where to continue."""
+    feed = store.get("FEED", "nvd") or {}
+    resume = feed.get("resume") or {}
+    start = max(int(feed.get("cursor") or now - 86400), now - MAX_WINDOW_DAYS * 86400)
+    end, index = int(resume.get("end", now)), int(resume.get("index", 0))
     headers = {"apiKey": api_key} if api_key else {}
-    found, index = [], 0
+    found = []
     for _ in range(MAX_REQUESTS):
-        q = urllib.parse.urlencode({"lastModStartDate": _iso(start), "lastModEndDate": _iso(now),
+        q = urllib.parse.urlencode({"lastModStartDate": _iso(start), "lastModEndDate": _iso(end),
                                     "resultsPerPage": NVD_PAGE, "startIndex": index}, safe=":")
         doc = http(f"{NVD_URL}?{q}", headers)
         if not isinstance(doc, dict) or "vulnerabilities" not in doc:
@@ -139,12 +147,15 @@ def _fetch_nvd(store, http, now, api_key):
         found += parse_nvd(doc)
         index += NVD_PAGE
         if index >= int(doc.get("totalResults", 0) or 0):
-            break
-    return found
+            return found, None
+    return found, {"end": end, "index": index}
+
+
+_CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,}$")
 
 
 def _fetch_epss(http, ids):
-    out, ids = {}, sorted(ids)
+    out, ids = {}, [i for i in ids if _CVE_ID.fullmatch(i)]
     for i in range(0, min(len(ids), 50 * MAX_REQUESTS), 50):
         out.update(parse_epss(http(f"{EPSS_URL}?cve={','.join(ids[i:i + 50])}", {})))
     return out
@@ -163,9 +174,19 @@ def sync_feeds(store, http: Http, now: int, api_key: str | None = None, template
         status["kev"] = f"error: {str(e)[:100]}"
         _record(store, "kev", False, str(e))
     try:
-        nvd = _fetch_nvd(store, http, now, api_key)
-        status["nvd"] = "ok"
-        _record(store, "nvd", True, count=len(nvd), cursor=now, now=now)
+        nvd, resume = _fetch_nvd(store, http, now, api_key)
+        status["nvd"] = "ok" if resume is None else "ok (more to read next run)"
+        if resume is None:
+            done = int((store.get("FEED", "nvd") or {}).get("resume", {}).get("end", now))
+            _record(store, "nvd", True, count=len(nvd), cursor=done, now=now)
+            item = store.get("FEED", "nvd") or {}
+            item.pop("resume", None)
+            store.put("FEED", "nvd", item)
+        else:
+            _record(store, "nvd", True, count=len(nvd), now=now)
+            item = store.get("FEED", "nvd") or {}
+            item["resume"] = resume
+            store.put("FEED", "nvd", item)
     except Exception as e:
         status["nvd"] = f"error: {str(e)[:100]}"
         _record(store, "nvd", False, str(e))
@@ -176,7 +197,8 @@ def sync_feeds(store, http: Http, now: int, api_key: str | None = None, template
         if cid not in merged:
             merged[cid] = existing.get(cid) or Cve(cid, k["summary"], True, None, None, (), 0)
     try:
-        epss = _fetch_epss(http, set(merged))
+        wanted = [c.id for c in nvd] + sorted(i for i in merged if i not in {c.id for c in nvd} and (existing.get(i) is None or existing[i].epss is None))
+        epss = _fetch_epss(http, list(dict.fromkeys(wanted)))
         status["epss"] = "ok"
         _record(store, "epss", True, count=len(epss), now=now)
     except Exception as e:
