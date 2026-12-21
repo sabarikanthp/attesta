@@ -21,6 +21,10 @@ data "aws_iam_policy_document" "reader" {
       "config:DescribeConfigurationRecorderStatus",
       "s3:GetBucketPublicAccessBlock", "s3:GetBucketVersioning",
       "ec2:DescribeSecurityGroups", "iam:GetAccountPasswordPolicy",
+      # asset discovery for the exposure scan: names and addresses only
+      "route53:ListHostedZones", "route53:ListResourceRecordSets", "cloudfront:ListDistributions",
+      "elasticloadbalancing:DescribeLoadBalancers", "ec2:DescribeAddresses", "ec2:DescribeNetworkInterfaces",
+      "apigateway:GET", "rds:DescribeDBInstances", "s3:GetBucketWebsite", "s3:GetBucketLocation", "s3:ListAllMyBuckets",
     ]
     resources = ["*"]
   }
@@ -38,7 +42,7 @@ data "aws_iam_policy_document" "reader" {
   }
   statement {
     actions   = ["lambda:InvokeFunction"]
-    resources = [local.fn_arn["actions"], local.fn_arn["scan"]]
+    resources = [local.fn_arn["actions"], local.fn_arn["scan"], local.fn_arn["scanner"]]
   }
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -63,6 +67,30 @@ resource "aws_iam_role" "scan" {
 
 resource "aws_iam_role_policy" "scan" {
   role   = aws_iam_role.scan.id
+  policy = data.aws_iam_policy_document.reader.json
+}
+
+# The hourly feed check and the exposure scanner are read-only too: they read the account's inventory,
+# call public feeds and the model, and write results to DynamoDB.
+resource "aws_iam_role" "feeds" {
+  name               = "${var.name_prefix}-feeds"
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
+}
+
+resource "aws_iam_role_policy" "feeds" {
+  role   = aws_iam_role.feeds.id
+  policy = data.aws_iam_policy_document.reader.json
+}
+
+resource "aws_iam_role" "scanner" {
+  count              = local.scanner_on ? 1 : 0
+  name               = "${var.name_prefix}-scanner"
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
+}
+
+resource "aws_iam_role_policy" "scanner" {
+  count  = local.scanner_on ? 1 : 0
+  role   = aws_iam_role.scanner[0].id
   policy = data.aws_iam_policy_document.reader.json
 }
 
