@@ -10,7 +10,7 @@ If private reporting is not available to you, open an issue that says only that 
 
 ## In scope
 
-The code and infrastructure in this repository: the CLI, the Lambda handlers, the Terraform, the script validator, and the report renderer. Examples: a way to make a generated script run unintended commands, prompt text that escapes its data block, an injection in the HTML report, or an IAM policy that is broader than documented.
+The code and infrastructure in this repository: the CLI, the Lambda handlers, the Terraform, the script validator, and the report renderer. Examples: a way to make a generated script run unintended commands, prompt text that escapes its data block, an injection in the HTML report, or an IAM policy that is broader than documented. For the optional outside view: a way to make the scanner probe a host outside the account's own assets, a template or feed entry that gets past the check-only filter, or feed content that escapes its data block.
 
 ## Not in scope
 
