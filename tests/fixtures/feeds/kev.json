@@ -1,0 +1,4 @@
+{"title": "demo", "vulnerabilities": [
+ {"cveID": "CVE-2099-0001", "vendorProject": "F5", "product": "nginx", "dateAdded": "2099-01-02", "shortDescription": "Demo exploited flaw in nginx."},
+ {"cveID": "CVE-2099-0003", "vendorProject": "Acme", "product": "WidgetServer", "dateAdded": "2099-01-03", "shortDescription": "Demo exploited flaw in WidgetServer."}
+]}

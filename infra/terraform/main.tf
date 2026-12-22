@@ -10,10 +10,11 @@ data "aws_caller_identity" "me" {}
 data "aws_region" "here" {}
 
 locals {
+  scanner_on = var.scanner_image_uri != ""
   acct       = data.aws_caller_identity.me.account_id
   region     = data.aws_region.here.name
   site_url   = "https://${aws_cloudfront_distribution.site.domain_name}"
-  fn_arn     = { for k in ["api", "scan", "actions"] : k => "arn:aws:lambda:${data.aws_region.here.name}:${data.aws_caller_identity.me.account_id}:function:${var.name_prefix}-${k}" }
+  fn_arn     = { for k in ["api", "scan", "actions", "feeds", "scanner"] : k => "arn:aws:lambda:${data.aws_region.here.name}:${data.aws_caller_identity.me.account_id}:function:${var.name_prefix}-${k}" }
   mime       = { html = "text/html", js = "application/javascript", css = "text/css", json = "application/json", svg = "image/svg+xml" }
   site_files = fileset("${path.module}/../../web", "*")
   env = {
@@ -23,6 +24,7 @@ locals {
     GITHUB_SECRET_ARN = aws_secretsmanager_secret.github.arn
     SCAN_FN           = local.fn_arn["scan"]
     ACTIONS_FN        = local.fn_arn["actions"]
+    SCANNER_FN        = local.scanner_on ? local.fn_arn["scanner"] : ""
     GUARDRAIL_ID      = aws_bedrock_guardrail.agents.guardrail_id
     GUARDRAIL_VERSION = aws_bedrock_guardrail_version.agents.version
   }
@@ -30,6 +32,7 @@ locals {
     api     = { handler = "attesta.api.handler", role = aws_iam_role.api.arn, timeout = 29, memory = 512 }
     scan    = { handler = "attesta.jobs.scan_handler", role = aws_iam_role.scan.arn, timeout = 600, memory = 512 }
     actions = { handler = "attesta.actions.handler", role = aws_iam_role.actions.arn, timeout = 120, memory = 256 }
+    feeds   = { handler = "attesta.jobs.feeds_handler", role = aws_iam_role.feeds.arn, timeout = 300, memory = 512 }
   }
 }
 
@@ -339,6 +342,55 @@ resource "aws_lambda_function" "fn" {
   depends_on = [aws_cloudwatch_log_group.fn]
 }
 
+# ---------- exposure scanner (optional: needs a container image, see infra/scanner) ----------
+resource "aws_ecr_repository" "scanner" {
+  name                 = "${var.name_prefix}-scanner"
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_cloudwatch_log_group" "scanner" {
+  count             = local.scanner_on ? 1 : 0
+  name              = "/aws/lambda/${var.name_prefix}-scanner"
+  retention_in_days = 30
+}
+
+resource "aws_lambda_function" "scanner" {
+  count         = local.scanner_on ? 1 : 0
+  function_name = "${var.name_prefix}-scanner"
+  role          = aws_iam_role.scanner[0].arn
+  package_type  = "Image"
+  image_uri     = var.scanner_image_uri
+  timeout       = 900
+  memory_size   = 1024
+  environment { variables = merge(local.env, { TEMPLATES_DIR = "/opt/templates" }) }
+  depends_on = [aws_cloudwatch_log_group.scanner]
+}
+
+resource "aws_cloudwatch_event_rule" "daily_scan" {
+  count               = local.scanner_on ? 1 : 0
+  name                = "${var.name_prefix}-daily-scan"
+  schedule_expression = "cron(0 3 * * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "daily_scan" {
+  count = local.scanner_on ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.daily_scan[0].name
+  arn   = aws_lambda_function.scanner[0].arn
+  input = "{\"mode\":\"daily\"}"
+}
+
+resource "aws_lambda_permission" "daily_scan" {
+  count         = local.scanner_on ? 1 : 0
+  statement_id  = "AllowEventBridge"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.scanner[0].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.daily_scan[0].arn
+}
+
 resource "aws_cloudwatch_event_rule" "hourly" {
   name                = "${var.name_prefix}-hourly"
   schedule_expression = "rate(1 hour)"
@@ -347,6 +399,19 @@ resource "aws_cloudwatch_event_rule" "hourly" {
 resource "aws_cloudwatch_event_target" "scan" {
   rule = aws_cloudwatch_event_rule.hourly.name
   arn  = aws_lambda_function.fn["scan"].arn
+}
+
+resource "aws_cloudwatch_event_target" "feeds" {
+  rule = aws_cloudwatch_event_rule.hourly.name
+  arn  = aws_lambda_function.fn["feeds"].arn
+}
+
+resource "aws_lambda_permission" "feeds" {
+  statement_id  = "AllowEventBridge"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.fn["feeds"].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.hourly.arn
 }
 
 resource "aws_lambda_permission" "scan" {
@@ -358,4 +423,5 @@ resource "aws_lambda_permission" "scan" {
 }
 
 output "site_url" { value = local.site_url }
+output "scanner_repository_url" { value = aws_ecr_repository.scanner.repository_url }
 output "sign_in_note" { value = "An invitation with a temporary password is emailed to the admin address." }

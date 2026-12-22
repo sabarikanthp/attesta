@@ -16,6 +16,7 @@ It does not replace Security Hub, Config or Audit Manager. It uses them as the d
   - **A pull request** to your repository with the proposed fix.
 - **Re-check.** After you fix something, press Re-check to confirm it worked.
 - **Evidence drafts** for audits, citing the issues behind each statement.
+- **An outside view (optional, off by default).** Attesta finds the internet-facing assets in your account (load balancers, public addresses, API endpoints, distributions, public buckets), checks them for exposed services and known vulnerabilities, and watches public vulnerability feeds every hour. When a new serious vulnerability could apply to something you run, it checks only that asset. Findings go through the same fix, accept-risk and re-check flow. Checks are read-only and limited to assets found in your own account: see [docs/external-scan.md](docs/external-scan.md).
 - **Safety limits:** a human approves every change, fixes come from a reviewed list rather than from model-written commands, scripts pass a strict validator and are never run for you, token budgets cap model use, and writes are isolated in one narrowly scoped function.
 
 ## Screenshots
@@ -29,6 +30,8 @@ The images below use built-in sample data.
 | ![Issues list with one-click fix tags](docs/screenshots/issues.png) | ![Issue details: what was found, why it matters, how to fix it](docs/screenshots/issue-detail.png) |
 | ![Setup wizard: choose frameworks](docs/screenshots/wizard-frameworks.png) | ![Setup wizard: account checks](docs/screenshots/wizard-checks.png) |
 | ![Settings](docs/screenshots/settings.png) | ![Dark mode](docs/screenshots/overview-dark.png) |
+| ![Exposure dashboard](docs/screenshots/exposure.png) | ![Assets list](docs/screenshots/assets.png) |
+| ![Threat feed](docs/screenshots/threats.png) | ![An outside-view issue with its evidence](docs/screenshots/external-issue.png) |
 
 ## Try the interface without AWS
 
@@ -52,6 +55,8 @@ terraform init
 terraform apply -var model_id=<bedrock model or inference profile id> -var admin_email=you@example.com
 ```
 
+The outside view needs a scanner container image. Without it everything else works and that feature stays off. To enable it, build the image in `infra/scanner`, push it to the repository Terraform creates, then apply again with `-var scanner_image_uri=<image uri>`. See [infra/scanner/README.md](infra/scanner/README.md).
+
 Terraform prints the site address and emails the admin a sign-in invitation. Open the site, sign in, and follow the wizard. It checks Security Hub, AWS Config and model access, and can turn the first two on for you.
 
 ## Command line (optional, for developers)
@@ -63,7 +68,7 @@ attesta check     # verify AWS access
 attesta run       # one-off local run with a terminal prompt
 ```
 
-More: [docs/architecture.md](docs/architecture.md), [docs/aws-verification.md](docs/aws-verification.md).
+More: [docs/architecture.md](docs/architecture.md), [docs/external-scan.md](docs/external-scan.md), [docs/aws-verification.md](docs/aws-verification.md).
 
 ## Development
 

@@ -6,8 +6,10 @@ import os
 import re
 
 from attesta import service, settings as cfg
+from attesta.exposure import views
 from attesta.frameworks import catalog, standards_for
 from attesta.store import DynamoStore
+from attesta.validate_ids import safe_id
 
 class NotFound(Exception):
     pass
@@ -30,6 +32,17 @@ def call_actions(payload: dict) -> dict:
     if r.get("FunctionError"):
         raise RuntimeError(out.get("errorMessage", "action failed"))
     return out
+
+
+def _external_check(d, item) -> bool | None:
+    """Ask the scanner Lambda (the only place the probe tools exist) to re-run the check. No scanner, no answer."""
+    fn = os.environ.get("SCANNER_FN")
+    if not fn:
+        return None
+    r = d["lam"].invoke(FunctionName=fn, InvocationType="RequestResponse",
+                        Payload=json.dumps({"mode": "recheck", "finding_key": safe_id(item["id"])}).encode())
+    out = json.loads(r["Payload"].read() or b"{}")
+    return None if r.get("FunctionError") else out.get("result")
 
 
 def setup_checks(clients, s) -> list[dict]:
@@ -95,7 +108,23 @@ def route(method, path, body, query, d=None):
         d["lam"].invoke(FunctionName=os.environ["SCAN_FN"], InvocationType="Event", Payload=json.dumps({"force": True}).encode())
         return {"started": True}
     if (method, path) == ("GET", "/api/findings"):
-        return {"findings": service.list_findings(store, query.get("status"), query.get("severity"), query.get("framework"))}
+        return {"findings": service.list_findings(store, query.get("status"), query.get("severity"), query.get("framework"), query.get("source"))}
+    if (method, path) == ("GET", "/api/exposure"):
+        return views.exposure(store, service.now())
+    if (method, path) == ("GET", "/api/assets"):
+        return {"assets": views.assets(store)}
+    if (method, path) == ("GET", "/api/threats"):
+        return {"cves": views.threats(store)}
+    if (method, path) == ("POST", "/api/exposure/scan"):
+        if not cfg.load(store)["external_scan"]:
+            raise ValueError("turn on the external scan in Settings first")
+        if not os.environ.get("SCANNER_FN"):
+            raise ValueError("the scanner is not deployed; see the deployment notes")
+        d["lam"].invoke(FunctionName=os.environ["SCANNER_FN"], InvocationType="Event", Payload=json.dumps({"mode": "daily"}).encode())
+        return {"started": True}
+    m = re.fullmatch(r"/api/assets/(%s)/(confirm|unconfirm)" % views.ID_PATTERN, path)
+    if m and method == "POST":
+        return views.set_confirmed(store, m.group(1), m.group(2) == "confirm")
     if (method, path) == ("GET", "/api/evidence"):
         return service.evidence(store, clients, query["framework"])
     m = re.fullmatch(r"/api/findings/([0-9a-f]{24})(?:/(guide|resolve|recheck))?", path)
@@ -111,9 +140,9 @@ def route(method, path, body, query, d=None):
             if mode == "pr" and not repo:
                 raise ValueError("add a GitHub repository in Settings first")
             fn = (lambda p: call_actions({**p, "repo": repo})) if mode == "pr" else call_actions
-            return service.resolve(store, clients, key, mode, actions=fn)
+            return service.resolve(store, clients, key, mode, actions=fn, reason=str(body.get("reason", "")), days=int(body.get("days", 30)))
         if method == "POST" and act == "recheck":
-            return service.recheck(store, clients, key, actions=call_actions)
+            return service.recheck(store, clients, key, actions=call_actions, external_check=lambda item: _external_check(d, item))
     raise NotFound("not found")
 
 

@@ -73,12 +73,16 @@ def open_pr(c, repo: str, f: Finding, mode: str, body: str, rollback: str | None
     return {"url": url}
 
 
+def _finding(d: dict) -> Finding:
+    return Finding(**{**d, "control_ids": tuple(d.get("control_ids", ())), "standards": tuple(d.get("standards", ())),
+                      "target_ports": tuple(d.get("target_ports", ()))})
+
+
 def handler(event, context=None):
     c = _clients()
     act = event["action"]
     if act == "apply_fix":
-        return remediators.apply(Finding(**{**event["finding"], "control_ids": tuple(event["finding"].get("control_ids", ())),
-                                            "standards": tuple(event["finding"].get("standards", ()))}), c)
+        return remediators.apply(_finding(event["finding"]), c)
     if act == "enable_standards":
         return enable_standards(c, set(event["standards"]))
     if act == "enable_config":
@@ -91,7 +95,5 @@ def handler(event, context=None):
         sm.put_secret_value(SecretId=arn, SecretString=event["token"])
         return {"ok": True}
     if act == "open_pr":
-        f = event["finding"]
-        return open_pr(c, event["repo"], Finding(**{**f, "control_ids": tuple(f.get("control_ids", ())), "standards": tuple(f.get("standards", ()))}),
-                       event["mode"], event["body"], event.get("rollback"))
+        return open_pr(c, event["repo"], _finding(event["finding"]), event["mode"], event["body"], event.get("rollback"))
     raise ValueError(f"unknown action {act}")

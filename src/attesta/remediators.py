@@ -64,6 +64,32 @@ def _sg_verify(f, c):
     return not _open_rules(c("ec2").describe_security_groups(GroupIds=[_sg(f)])["SecurityGroups"][0])
 
 
+def _ext_rules(sg: dict, ports: tuple[int, ...]) -> list[dict]:
+    """World-open rules that match exactly the reported range: (from, to), or (-1, -1) for an all-traffic rule."""
+    if len(ports) != 2:
+        raise ValueError("no port range was recorded for this finding")
+    out = []
+    for p in sg.get("IpPermissions", []):
+        same = p.get("IpProtocol") == "-1" if tuple(ports) == (-1, -1) else (p.get("FromPort"), p.get("ToPort")) == tuple(ports)
+        v4 = [r for r in p.get("IpRanges", []) if r.get("CidrIp") == "0.0.0.0/0"]
+        v6 = [r for r in p.get("Ipv6Ranges", []) if r.get("CidrIpv6") == "::/0"]
+        if same and (v4 or v6):
+            out.append({**{k: p[k] for k in ("IpProtocol", "FromPort", "ToPort") if k in p}, "IpRanges": v4, "Ipv6Ranges": v6})
+    return out
+
+
+def _ext_port_apply(f, c):
+    ec2 = c("ec2")
+    rules = _ext_rules(ec2.describe_security_groups(GroupIds=[_sg(f)])["SecurityGroups"][0], f.target_ports)
+    if rules:
+        ec2.revoke_security_group_ingress(GroupId=_sg(f), IpPermissions=rules)
+    return {"summary": f"Removed {len(rules)} rule(s) open to the whole internet from {_sg(f)}.", "before": rules}
+
+
+def _ext_port_verify(f, c):
+    return not _ext_rules(c("ec2").describe_security_groups(GroupIds=[_sg(f)])["SecurityGroups"][0], f.target_ports)
+
+
 _POLICY = dict(MinimumPasswordLength=14, RequireSymbols=True, RequireNumbers=True, RequireUppercaseCharacters=True,
                RequireLowercaseCharacters=True, MaxPasswordAge=90, PasswordReusePrevention=24)
 
@@ -99,6 +125,7 @@ REMEDIATORS = {
     **{k: dict(apply=_s3_pab_apply, verify=_s3_pab_verify, preview="Block all public access on this bucket. Existing public links stop working.") for k in ("S3.2", "S3.3", "S3.8")},
     "S3.14": dict(apply=_ver_apply, verify=_ver_verify, preview="Turn on versioning so deleted or overwritten files can be recovered."),
     **{k: dict(apply=_sg_apply, verify=_sg_verify, preview="Remove firewall rules that allow remote-admin ports (SSH/RDP) from anywhere on the internet. Connections from the internet will stop.") for k in ("EC2.13", "EC2.18", "EC2.19", "EC2.53", "EC2.54")},
+    "ATTESTA.EXT.OPEN_PORT": dict(apply=_ext_port_apply, verify=_ext_port_verify, preview="Close this port to the whole internet. Connections from the internet to it will stop."),
     "IAM.7": dict(apply=_pw_apply, verify=_pw_verify, preview="Require stronger account passwords. Existing users must follow it at next change."),
 }
 
